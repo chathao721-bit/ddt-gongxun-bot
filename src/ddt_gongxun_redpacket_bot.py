@@ -30,6 +30,7 @@ import ctypes
 import ctypes.wintypes as wt
 import json
 import os
+import subprocess
 import sys
 import time
 from dataclasses import dataclass
@@ -43,6 +44,7 @@ PROJECT_ROOT = HERE.parent if HERE.name == "src" else HERE
 TPL_DIR = PROJECT_ROOT / "assets" / "gongxun_templates"
 POPUP_REF_PATH = PROJECT_ROOT / "assets" / "gongxun_popup_ref.png"
 OUT_DIR = PROJECT_ROOT / "output"
+OCR_PS1 = PROJECT_ROOT / "src" / "ocr_text.ps1"
 BASE_W, BASE_H = 1627, 814
 
 # 坐标基准：绑定的 MacromediaFlashPlayerActiveX 子窗口截图（1000x600）
@@ -765,11 +767,31 @@ def lv5_tab_present(im: Image.Image) -> bool:
     return int(orange.sum()) > 60
 
 
-def screen_kind(im: Image.Image) -> tuple[str, float]:
-    """检测当前画面是不是「开启功勋红包」页面。
+def ocr_text(im: Image.Image) -> str:
+    """用 Windows 自带 OCR 识别画面里的文字（更准确地判断在哪个页面）。"""
+    try:
+        OUT_DIR.mkdir(parents=True, exist_ok=True)
+        p = OUT_DIR / "ocr_tmp.png"
+        im.save(p)
+        r = subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(OCR_PS1), str(p)],
+            capture_output=True, timeout=25,
+        )
+        text = (r.stdout or b"").decode("utf-8", "replace") + (r.stderr or b"").decode("utf-8", "replace")
+        return text
+    except Exception:
+        return ""
 
-    Flash 子窗口固定 1000x600，弹窗就在 (52,32,1.0)，直接比对即可；
-    尺寸不一致时才用多尺度滑窗定位。
+
+# 功勋红包页面 / 快速购买页面 的关键字（OCR 命中即认为在该页）
+_GX_TEXT_KEYS = ("开启功勋红包", "快速购买", "现有功勋", "功勋红包")
+
+
+def screen_kind(im: Image.Image) -> tuple[str, float]:
+    """检测当前画面是不是「开启功勋红包 / 快速购买」页面。
+
+    1. 结构比对（Flash 1000x600 固定位置 / 其他尺寸滑窗定位）；
+    2. 结构分不够时用 Windows OCR 按字识别兜底，更准确。
     """
     global _popup_loc
     W, H = im.size
@@ -784,6 +806,13 @@ def screen_kind(im: Image.Image) -> tuple[str, float]:
         orange = lv5_tab_present(im)
         if score >= POPUP_SCORE_MIN and (score >= 0.55 or orange):
             return "GONGXUN", score
+    # OCR 按字兜底
+    text = ocr_text(im)
+    if text and any(k in text for k in _GX_TEXT_KEYS):
+        _popup_loc = (POPUP_L, POPUP_T, 1.0) if (abs(W - BASE_W) <= 40 and abs(H - BASE_H) <= 40) else _popup_loc
+        if _popup_loc is None:
+            _popup_loc, _ = locate_popup(im)
+        return "GONGXUN", max(score, 0.5)
     _popup_loc = None
     return "OTHER", score
 
