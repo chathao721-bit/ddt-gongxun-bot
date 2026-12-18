@@ -11,3 +11,9 @@ libs/
 
 # 涓存椂鏂囦欢
 *.tmp
+
+# 运行日志/截图（即使误生成在根目录也不提交）
+bot_log.txt
+bot_dryrun*.png
+fsm_dryrun.png
+recognized_test.png
