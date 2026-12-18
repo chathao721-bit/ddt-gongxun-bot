@@ -1180,6 +1180,38 @@ def find_quickbuy_buy_button(im: Image.Image) -> tuple[int, int] | None:
     return cands[0][1]
 
 
+def set_clipboard_text(text: str) -> None:
+    """把文本写入剪贴板（CF_UNICODETEXT）。"""
+    CF_UNICODETEXT = 13
+    user32.OpenClipboard(None)
+    try:
+        user32.EmptyClipboard()
+        hmem = ctypes.windll.kernel32.GlobalAlloc(0x0042, (len(text) + 1) * 2)  # GMEM_MOVEABLE
+        ptr = ctypes.windll.kernel32.GlobalLock(hmem)
+        ctypes.memmove(ptr, text.encode("utf-16-le") + b"\x00\x00", (len(text) + 1) * 2)
+        ctypes.windll.kernel32.GlobalUnlock(hmem)
+        user32.SetClipboardData(CF_UNICODETEXT, hmem)
+    finally:
+        user32.CloseClipboard()
+
+
+def _post_ctrl_combo(hwnd: int, key_vk: int) -> None:
+    """后台发 Ctrl+A / Ctrl+V（PostMessage，不抢焦点）。"""
+    user32.PostMessageW(hwnd, 0x0100, 0x11, 0)          # Ctrl down
+    user32.PostMessageW(hwnd, 0x0100, key_vk, 0)        # key down
+    user32.PostMessageW(hwnd, 0x0101, key_vk, 0)        # key up
+    user32.PostMessageW(hwnd, 0x0101, 0x11, 0)          # Ctrl up
+    time.sleep(0.06)
+
+
+def input_99_background(hwnd: int) -> None:
+    """后台输入 99：剪贴板 + Ctrl+A 全选 + Ctrl+V 粘贴（Flash 常支持粘贴）。"""
+    set_clipboard_text("99")
+    _post_ctrl_combo(hwnd, 0x41)   # Ctrl+A
+    _post_ctrl_combo(hwnd, 0x56)   # Ctrl+V
+    time.sleep(0.3)
+
+
 def send_text_dm_style(hwnd: int, text: str) -> None:
     """大漠 SendString 风格：用 SendMessageTimeout 给窗口发 WM_KEYDOWN/WM_CHAR/WM_KEYUP。
 
@@ -1263,13 +1295,11 @@ def do_buy(win: WinInfo, buy_count: int = 99) -> None:
     cpt = (btn[0] - 26, btn[1] - 84)
     click_abs(win, cpt[0], cpt[1], 0.2)
     time.sleep(0.3)
-    # 先用大漠 SendString 风格后台发文本；OCR 验证不是 99 再短暂置前真实键盘输入
+    # 全后台输入 99：剪贴板 Ctrl+A/Ctrl+V；不生效再补大漠式 SendMessage，绝不抢前台
+    input_99_background(win.hwnd)
+    time.sleep(0.4)
     send_text_dm_style(win.hwnd, str(buy_count))
-    time.sleep(0.6)
-    if not quickbuy_qty_is_99(win, btn):
-        print("  大漠式发送未生效，切换真实键盘输入")
-        type_text_foreground(win.hwnd, str(buy_count))
-        time.sleep(0.3)
+    time.sleep(0.4)
     click_abs(win, btn[0], btn[1], 0.4)   # 点识别到的「购买」按钮
     time.sleep(0.8)
     press_enter(0.4, win.hwnd)  # 可能有确认框
