@@ -59,7 +59,8 @@ BASE_W, BASE_H = 1000, 600
 PT_OPEN = (500, 415)          # 「开启」按钮中心
 PT_SELL_ALL = (249, 410)      # 「全部出售」按钮中心
 PT_MERIT = (422, 102)         # 「现有功勋 xxxx」框（点它弹出 快速购买）
-PT_LV5_TAB = (497, 304)       # 底部 5级功勋红包 tab 的中心（OCR 实测；OCR 找不到时兜底用）
+PT_LV5_TAB = (497, 304)       # 底部 5级功勋红包 tab 的中心（旧，备用）
+PT_LV1_TAB = (392, 361)       # 底部 1级功勋红包 tab 的中心（左起第一个）
 PT_CONTINUOUS_CHECK = (643, 431)  # 「连续开启」复选框（必须勾上：连开会自动停，满了自动停）
 # 左边 5列x6行 奖励格（一共 30 个格子）
 GRID_L, GRID_T, GRID_R, GRID_B = 82, 100, 311, 375
@@ -69,7 +70,8 @@ GRID_COLS, GRID_ROWS = 5, 6
 # 2026-12-19 OCR+像素实测：5级=杰5(660,255)；数量框在 ◀▶ 之间 (474,332)；购买按钮 (500,416)
 PT_QUICK_BUY = (500, 416)     # 「购买」按钮中心
 PT_QUICK_COUNT = (474, 332)   # 数量输入框（◀▶ 中间）
-PT_QUICK_LEVEL5 = (660, 255)  # 快速购买里的 5级 红包图标中心
+PT_QUICK_LEVEL5 = (660, 255)  # 快速购买里的 5级 红包图标中心（旧，备用）
+PT_QUICK_LEVEL1 = (366, 255)  # 快速购买里的 1级 红包图标中心（左起第一个）
 
 
 # ---------------------------- Win32 helpers --------------------------------
@@ -939,6 +941,45 @@ def level5_selected_by_ocr(im: Image.Image) -> bool:
     return has5 and not has3
 
 
+def _norm_ocr(t: str) -> str:
+    """OCR 文本去空格归一化，便于匹配「N级功勋红包」。"""
+    return "".join(t.split())
+
+
+def _selected_level_in_title(im: Image.Image) -> int | None:
+    """从预览标题区 OCR 出当前选中的等级（1/2/3/4/5），读不出返回 None。
+
+    标题是「N级功勋红包」，在预览图上方（1000x600 坐标系约 y 275-325，x 420-600）。
+    """
+    words = ocr_words(im)
+    seg = []
+    for t, x, y, w, h in words:
+        if 270 <= y <= 330 and 400 <= x <= 640:
+            seg.append(t)
+    text = _norm_ocr("".join(seg))
+    for lv in (1, 2, 3, 4, 5):
+        if f"{lv}级功勋红包" in text:
+            return lv
+    return None
+
+
+def level1_selected_by_ocr(im: Image.Image) -> bool:
+    """按文字判断是否选中 1级功勋红包（标题区读到「1级功勋红包」且不是其他等级）。"""
+    return _selected_level_in_title(im) == 1
+
+
+def find_quickbuy_level1(im: Image.Image, win: WinInfo) -> tuple[int, int]:
+    """在快速购买页面用 OCR 找 1级 选项（数字「1」），找不到退回基准坐标。"""
+    cands = []
+    for t, x, y, w, h in ocr_words(im):
+        s = t.strip()
+        if 220 <= y <= 300 and 300 <= x <= 760 and s in ("1", "L1", "LV.1", "EV.1"):
+            cands.append((x + w // 2 + 28, y + h // 2))
+    if cands:
+        return cands[0]
+    return _sc(win, PT_QUICK_LEVEL1)
+
+
 # 功勋红包页面 / 快速购买页面 的关键字（OCR 命中即认为在该页）
 _GX_TEXT_KEYS = ("开启功勋红包", "快速购买", "现有功勋", "功勋红包")
 
@@ -1092,11 +1133,15 @@ def do_one_round(win: WinInfo, tpls, stop_event=None, allow_sell_unknown: bool =
 
 
 def do_buy(win: WinInfo, buy_count: int = 99) -> None:
-    """点 现有功勋 -> 快速购买 -> 5级 -> 数量(默认99) -> 购买。"""
-    print("  no 5-level packet -> open quick buy -> count", buy_count)
+    """点 现有功勋 -> 快速购买 -> 1级 -> 数量(默认99) -> 购买。"""
+    print("  no 1-level packet -> open quick buy -> count", buy_count)
     click(win, PT_MERIT, 0.4)
     time.sleep(0.8)
-    click(win, PT_QUICK_LEVEL5, 0.3)  # 选 5级
+    try:
+        pt_lv = find_quickbuy_level1(grab(win), win)
+        click_abs(win, pt_lv[0], pt_lv[1], 0.3)   # 选 1级
+    except Exception:
+        click(win, PT_QUICK_LEVEL1, 0.3)
     click(win, PT_QUICK_COUNT, 0.2)   # 点数量输入框
     time.sleep(0.3)
     post_text(win.hwnd, str(buy_count))   # 直接输入 99（不 Ctrl+A）

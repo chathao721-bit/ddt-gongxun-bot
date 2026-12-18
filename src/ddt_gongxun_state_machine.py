@@ -191,22 +191,23 @@ class GongxunStateMachine:
         if not bot.continuous_checked(self.win, self.shot):
             self._emit("[FSM] 连续开启没有勾 -> 点勾")
             bot.click(self.win, bot.PT_CONTINUOUS_CHECK, 0.25)
-        # 必须先选中 5级功勋红包，再点开启，绝不允许点到 3级
-        pt = bot.find_level5_tab(self.shot, self.win)
-        self._emit(f"[FSM] 选择 5级功勋红包 tab @ {pt}")
+        # 必须先选中 1级功勋红包，再点开启，绝不允许点到 3级/5级
+        pt = bot._sc(self.win, bot.PT_LV1_TAB)
+        self._emit(f"[FSM] 选择 1级功勋红包 tab @ {pt}")
         ok = False
         for _ in range(3):
             bot.click_abs(self.win, pt[0], pt[1], 0.3)
             time.sleep(0.7)
             self.shot = bot.grab(self.win)
-            if bot.level5_selected_by_ocr(self.shot):
+            lv = bot._selected_level_in_title(self.shot)
+            if lv == 1:
                 ok = True
                 break
         if not ok:
-            self._emit("[FSM] OCR 未确认选中 5级（仍见3级或未见5级），停止避免误开 3级")
-            self._goto(State.ERROR, "5级tab未确认选中")
+            self._emit("[FSM] OCR 未确认选中 1级功勋红包，停止避免误开其他等级")
+            self._goto(State.ERROR, "1级tab未确认选中")
             return
-        self._emit("[FSM] 已选中 5级功勋红包，点击「开启」")
+        self._emit("[FSM] 已选中 1级功勋红包，点击「开启」")
         bot.click(self.win, bot.PT_OPEN, 0.25)
         self._goto(State.WAIT_OPENING, "已点开启")
 
