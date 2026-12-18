@@ -212,21 +212,25 @@ class GongxunStateMachine:
         if not bot.continuous_checked(self.win, self.shot):
             self._emit("[FSM] 连续开启没有勾 -> 点勾")
             bot.click(self.win, bot.PT_CONTINUOUS_CHECK, 0.25)
-        # 必须先选中 1级功勋红包，再点开启，绝不允许点到 3级/5级
+        # 等「开启」按钮变成可点击（IDLE）再选级/校验，避免在游戏忙碌时反复 OCR 干等
+        for _ in range(30):
+            if bot.opening_button_state(self.shot, self.win) == "IDLE":
+                break
+            time.sleep(0.35)
+            self.shot = bot.grab(self.win)
+        self._emit("[FSM] 开启按钮已可点击，选择 1级功勋红包 tab")
         pt = bot._sc(self.win, bot.PT_LV1_TAB)
-        self._emit(f"[FSM] 选择 1级功勋红包 tab @ {pt}")
         ok = False
         for _ in range(3):
             bot.click_abs(self.win, pt[0], pt[1], 0.3)
-            time.sleep(0.7)
+            time.sleep(0.5)
             self.shot = bot.grab(self.win)
             # 点着点着可能已经进入/弹出快速购买界面，此时直接去买，不要卡在选级
             if bot.quickbuy_page(self.shot):
                 self._emit("[FSM] 已进入快速购买界面，直接进入购买流程")
                 self._goto(State.BUY, "快速购买页覆盖了功勋红包页")
                 return
-            lv = bot._selected_level_in_title(self.shot)
-            if lv == 1:
+            if bot._selected_level_in_title(self.shot) == 1:
                 ok = True
                 break
         if not ok:
