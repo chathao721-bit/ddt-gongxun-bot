@@ -689,10 +689,19 @@ def cell_is_empty(cell: Image.Image) -> bool:
     return a.std() < 45 or a.mean() > 220
 
 
+def _cell_icon_crop(cell: Image.Image) -> Image.Image:
+    """识别前把格子上下左右各裁去 1/4，只留中间图标区域，减少边框/底色干扰、提高速度。"""
+    w, h = cell.size
+    l = int(w * 0.25); t = int(h * 0.25)
+    r = w - int(w * 0.25); b = h - int(h * 0.25)
+    return cell.crop((l, t, max(l + 1, r), max(t + 1, b)))
+
+
 def match_keep_scored(cell: Image.Image, tpls):
-    """特征图匹配：返回 (最像的物品名, 最高分, 第二名分)。物品名只是“最像”，不代表确认。"""
+    """特征图匹配：先裁去格子四周 1/4 只比对中间图标，返回 (最像的物品名, 最高分, 第二名分)。"""
     if not tpls:
         return None, -1.0, -1.0
+    cell = _cell_icon_crop(cell)
     rgb = np.asarray(cell.convert("RGB"), dtype=np.int32)
     top1 = top2 = -1.0
     name = None
