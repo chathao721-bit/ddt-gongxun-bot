@@ -474,13 +474,14 @@ def press_esc(pause=0.3, hwnd: int | None = None):
 # 在格子里找锚点色，再核对偏移点颜色，命中比例即颜色特征分。
 # 同时保留灰度形状相关（对缩放/底色更稳），两者融合做最终识别。
 
-_TPL_FP: dict[str, tuple] = {}    # name -> (anchor_rgb, [(dx,dy,rgb), ...])
-_TPL_GRAY: dict[str, np.ndarray] = {}  # name -> 原始灰度 2D
+_TPL_FP: dict[str, tuple] = {}    # name -> (anchor_rgb, [(dx,dy,rgb), ...])（旧多点，保留）
+_TPL_GRAY: dict[str, np.ndarray] = {}  # name -> 原始灰度 2D（旧灰度，保留）
 _TPL_GROUPS: dict[str, list[str]] = {}  # 逻辑物品名 -> [同物品的多个模板文件名]
+_TPL_FEAT: dict[str, list] = {}   # 逻辑物品名 -> 特征图 [(fx,fy,(r,g,b)), ...]（fx/fy 为 0..1 相对坐标）
 _MATCH_TOL = 60                   # 多点颜色每通道容差
-_MATCH_RATIO = 0.45               # 融合分阈值
-_MATCH_MARGIN = 0.03              # 第一名要比第二名高出这么多才认
-_MATCH_SUSPECT = 0.25             # 低于阈值但明显像 keep 的格子 → 可疑，绝不卖
+_MATCH_RATIO = 0.55               # 特征点命中比例阈值
+_MATCH_MARGIN = 0.08              # 第一名要比第二名高出这么多才认
+_MATCH_SUSPECT = 0.35             # 低于阈值但明显像 keep 的格子 → 可疑，绝不卖
 
 
 def _sample_fingerprint(icon_path: Path) -> tuple:
@@ -521,6 +522,7 @@ def load_keep_templates() -> list[str]:
     _TPL_FP.clear()
     _TPL_GRAY.clear()
     _TPL_GROUPS.clear()
+    _TPL_FEAT.clear()
     files = sorted(TPL_DIR.glob("keep_*.png"))
     for p in files:
         _TPL_FP[p.stem] = _sample_fingerprint(p)
@@ -528,7 +530,78 @@ def load_keep_templates() -> list[str]:
     for p in files:
         base = p.stem.split("__")[0]
         _TPL_GROUPS.setdefault(base, []).append(p.stem)
+    for base, fs in _TPL_GROUPS.items():
+        # 有游戏内真实截图(__real)优先用它做特征图，否则用商城图标
+        real = [f for f in fs if f.endswith("__real")]
+        chosen = real[0] if real else fs[0]
+        src = TPL_DIR / (chosen + ".png")
+        _TPL_FEAT[base] = _build_feature_map(src)
     return sorted(_TPL_GROUPS.keys())
+
+
+def _build_feature_map(icon_path: Path, gx: int = 6, gy: int = 5) -> list:
+    """把图标做成「特征图」：在图标上取 6x5 网格点，每个点记 (相对坐标, RGB)。
+
+    透明底图标会跳过透明点，就近取最饱和的不透明点；网格点覆盖整个图标，
+    匹配时只比对这 30 个特征点，比整图滑窗快得多，也更抗误匹配。
+    """
+    im = Image.open(icon_path)
+    rgba = np.asarray(im.convert("RGBA"))
+    rgb = rgba[:, :, :3].astype(np.int32)
+    alpha = rgba[:, :, 3]
+    mask = alpha > 128
+    if int(mask.sum()) < 20:
+        mask = np.ones(alpha.shape, dtype=bool)
+    H, W = mask.shape
+    feats: list = []
+    for j in range(gy):
+        for i in range(gx):
+            fx = (i + 0.5) / gx
+            fy = (j + 0.5) / gy
+            x = min(W - 1, int(fx * W))
+            y = min(H - 1, int(fy * H))
+            if not mask[y, x]:
+                x0, x1 = max(0, x - 4), min(W, x + 5)
+                y0, y1 = max(0, y - 4), min(H, y + 5)
+                wm = mask[y0:y1, x0:x1]
+                wr = rgb[y0:y1, x0:x1]
+                ws = (wr.max(axis=2) - wr.min(axis=2)) * wm
+                if int(ws.max()) == 0:
+                    continue
+                iy, ix = np.unravel_index(int(ws.argmax()), ws.shape)
+                x, y = x0 + ix, y0 + iy
+                fx = x / max(1, W - 1)
+                fy = y / max(1, H - 1)
+            feats.append((fx, fy, (int(rgb[y, x, 0]), int(rgb[y, x, 1]), int(rgb[y, x, 2]))))
+    return feats
+
+
+def _feature_score(cell_rgb: np.ndarray, feats: list) -> float:
+    """特征图匹配：把特征点按比例投到格子上，允许 ±3px 平移，数命中比例。
+
+    不再做整图滑窗，速度快；要求多个特征点颜色同时命中才给高分，误匹配少。
+    """
+    if not feats:
+        return 0.0
+    H, W = cell_rgb.shape[:2]
+    best = 0.0
+    for scale in (0.55, 0.7, 0.85, 1.0):
+        pts = [(int(fx * (W - 1) * scale), int(fy * (H - 1) * scale), rgb) for fx, fy, rgb in feats]
+        for dy in (-3, 0, 3):
+            for dx in (-3, 0, 3):
+                ok = total = 0
+                for px, py, (r, g, b) in pts:
+                    x, y = px + dx, py + dy
+                    if 0 <= x < W and 0 <= y < H:
+                        total += 1
+                        pr, pg, pb = cell_rgb[y, x]
+                        if abs(pr - r) <= _MATCH_TOL and abs(pg - g) <= _MATCH_TOL and abs(pb - b) <= _MATCH_TOL:
+                            ok += 1
+                if total:
+                    sc = ok / total
+                    if sc > best:
+                        best = sc
+    return best
 
 
 def _match_fp(cell_rgb: np.ndarray, fp: tuple) -> float:
@@ -612,30 +685,22 @@ def cell_is_empty(cell: Image.Image) -> bool:
 
 
 def match_keep_scored(cell: Image.Image, tpls):
-    """返回 (name 或 None, 最高分, 第二名分)。name 非 None 才表示确认识别。
+    """特征图匹配：每个物品用 30 个特征点比对，返回 (name 或 None, 最高分, 第二名分)。
 
-    同一物品有多个模板时（商城图标 + 游戏内截图），取该组内最高分。
+    要求：最高分 >= _MATCH_RATIO 且比第二名高 _MATCH_MARGIN。
     """
     if not tpls:
         return None, -1.0, -1.0
-    gray = np.asarray(cell.convert("L"), dtype=np.float32)
     rgb = np.asarray(cell.convert("RGB"), dtype=np.int32)
     top1 = top2 = -1.0
     name = None
     for base in tpls:
-        best_sc = -1.0
-        for f in _TPL_GROUPS.get(base, [base]):
-            g = _gray_slide_score(gray, _TPL_GRAY.get(f)) if f in _TPL_GRAY else 0.0
-            fp = _TPL_FP.get(f)
-            mp = _match_fp(rgb, fp) if fp else 0.0
-            sc = 0.6 * g + 0.4 * mp
-            if sc > best_sc:
-                best_sc = sc
-        if best_sc > top1:
-            top2, top1 = top1, best_sc
+        sc = _feature_score(rgb, _TPL_FEAT.get(base, []))
+        if sc > top1:
+            top2, top1 = top1, sc
             name = base
-        elif best_sc > top2:
-            top2 = best_sc
+        elif sc > top2:
+            top2 = sc
     ok = (top1 >= _MATCH_RATIO) and (top1 - top2 >= _MATCH_MARGIN)
     return (name if ok else None, top1, top2)
 
