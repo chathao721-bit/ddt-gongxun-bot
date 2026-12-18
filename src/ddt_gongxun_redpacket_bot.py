@@ -698,10 +698,9 @@ def _cell_icon_crop(cell: Image.Image) -> Image.Image:
 
 
 def match_keep_scored(cell: Image.Image, tpls):
-    """特征图匹配：先裁去格子四周 1/4 只比对中间图标，返回 (最像的物品名, 最高分, 第二名分)。"""
+    """特征图匹配：返回 (最像的物品名, 最高分, 第二名分)。物品名只是“最像”，不代表确认。"""
     if not tpls:
         return None, -1.0, -1.0
-    cell = _cell_icon_crop(cell)
     rgb = np.asarray(cell.convert("RGB"), dtype=np.int32)
     top1 = top2 = -1.0
     name = None
