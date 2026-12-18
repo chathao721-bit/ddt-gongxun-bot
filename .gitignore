@@ -17,3 +17,6 @@ bot_log.txt
 bot_dryrun*.png
 fsm_dryrun.png
 recognized_test.png
+buy_test_*.png
+quickbuy_calib*.png
+quickbuy_dialog.png
