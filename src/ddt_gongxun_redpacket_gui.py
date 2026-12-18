@@ -133,8 +133,14 @@ class GongxunBotGUI:
 
         row2 = tk.Frame(setf); row2.pack(fill="x", pady=(4, 0))
         self.sell_unknown_var = tk.BooleanVar(value=True)
-        tk.Checkbutton(row2, text="自动出售垃圾（识别分低于 0.50 的物品；可疑/可留一律领取，不中断）",
-                       variable=self.sell_unknown_var, font=("Microsoft YaHei", 9)).pack(side="left")
+        tk.Checkbutton(row2, text="自动出售垃圾（未确认可留的按垃圾卖）",
+                       variable=self.sell_unknown_var, font=("Microsoft YaHei", 9)).pack(side="left", padx=(0, 10))
+        self.collect_ji_var = tk.BooleanVar(value=True)
+        tk.Checkbutton(row2, text="收取极武器",
+                       variable=self.collect_ji_var, font=("Microsoft YaHei", 9)).pack(side="left", padx=(0, 10))
+        self.collect_qianghua_var = tk.BooleanVar(value=True)
+        tk.Checkbutton(row2, text="收取强化石",
+                       variable=self.collect_qianghua_var, font=("Microsoft YaHei", 9)).pack(side="left")
 
         # ---- 控制按钮 ----
         ctrl = tk.Frame(self.root); ctrl.pack(fill="x", padx=12, pady=4)
@@ -334,7 +340,9 @@ class GongxunBotGUI:
         self.state_var.set("状态: 运行中")
         self.worker = threading.Thread(target=self._worker,
                                        args=(buy, rounds, bool(self.assume_var.get()),
-                                             bool(self.sell_unknown_var.get()), self.bound_hwnd), daemon=True)
+                                             bool(self.sell_unknown_var.get()), self.bound_hwnd,
+                                             bool(self.collect_ji_var.get()),
+                                             bool(self.collect_qianghua_var.get())), daemon=True)
         self.worker.start()
 
     def _stop(self):
@@ -343,20 +351,23 @@ class GongxunBotGUI:
         self._log("已发送停止请求…", "WARN")
 
     def _worker(self, buy: int, rounds: int, assume_once: bool = False,
-                sell_unknown: bool = True, bound_hwnd=None):
+                sell_unknown: bool = True, bound_hwnd=None,
+                collect_ji: bool = True, collect_qianghua: bool = True):
         writer = QueueWriter(self.q)
         try:
             with contextlib.redirect_stdout(writer):
                 if not bound_hwnd:
                     print("未绑定窗口，退出"); return
                 self.q.put(("WIN", f"已绑定 hwnd={bound_hwnd}"))
-                print(f"状态机启动: hwnd={bound_hwnd}  buy_count={buy}  max_rounds={rounds}  sell_unknown={sell_unknown}")
+                print(f"状态机启动: hwnd={bound_hwnd}  buy_count={buy}  max_rounds={rounds}  sell_unknown={sell_unknown} collect_ji={collect_ji} collect_qianghua={collect_qianghua}")
                 sm = fsm.GongxunStateMachine(
                     bound_hwnd, buy_count=buy, max_rounds=rounds,
                     stop_event=self.stop_event,
                     log=lambda msg: self.q.put(("LOG", msg)),
                     assume_empty_first=assume_once,
                     sell_unknown=sell_unknown,
+                    collect_ji=collect_ji,
+                    collect_qianghua=collect_qianghua,
                 )
                 while not sm.terminal:
                     sm.step()

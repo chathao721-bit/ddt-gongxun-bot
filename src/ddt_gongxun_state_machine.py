@@ -85,6 +85,8 @@ class GongxunStateMachine:
                  log: Callable[[str], None] | None = None,
                  sell_unknown: bool = False,
                  assume_empty_first: bool = False,
+                 collect_ji: bool = True,
+                 collect_qianghua: bool = True,
                  tpls=None):
         self.hwnd = hwnd
         self.buy_count = buy_count
@@ -93,6 +95,8 @@ class GongxunStateMachine:
         self._log = log or print
         self.sell_unknown = sell_unknown
         self.assume_empty_first = assume_empty_first
+        self.collect_ji = collect_ji
+        self.collect_qianghua = collect_qianghua
         self.tpls = tpls
         self.win = None
         self.state: State = State.INIT
@@ -288,7 +292,13 @@ class GongxunStateMachine:
                 continue
             nm = bot.match_keep(cell, self.tpls)   # 只认确认的
             if nm:
-                pending.append((r, c, b, nm))
+                # 按 GUI 可选项过滤：极武器 / 强化石
+                is_ji = nm.startswith("keep_ji_")
+                is_qianghua = (nm == "keep_qianghuashi4")
+                if (is_ji and not self.collect_ji) or (is_qianghua and not self.collect_qianghua):
+                    junk.append((r, c))
+                else:
+                    pending.append((r, c, b, nm))
             else:
                 junk.append((r, c))
 
