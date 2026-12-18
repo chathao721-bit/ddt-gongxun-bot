@@ -215,54 +215,61 @@ def child_windows(top_hwnd: int) -> list[dict]:
 
 
 def op_enum_bind_targets() -> list[dict]:
-    """用 OP 插件（op-plugins）枚举窗口：EnumWindow 顶级 + 按类名找 Flash 子窗口。
+    """用 OP 插件全局查找游戏窗口：
+    直接按类名 `MacromediaFlashPlayerActiveX` 全局枚举 Flash 子窗口（不限顶级窗口），
+    再通过 GetAncestor 反查它的顶层窗口标题。
 
-    返回格式和原生 enum_bind_targets 一致；OP 不可用时返回空列表。
+    全局找不到 Flash 时，退回顶级窗口枚举兜底。OP 不可用返回空列表。
     """
     try:
         from pyop import libop
         op = libop()
         op.SetShowErrorMsg(0)
-        tops = [int(x) for x in op.EnumWindow(0, "", "", 4).split(",") if x]
+        flash_str = op.EnumWindow(0, "", "MacromediaFlashPlayerActiveX", 2) or ""
+        flash_ids = [int(x) for x in flash_str.split(",") if x]
     except Exception:
         return []
     out: list[dict] = []
-    for h in tops:
+    for f in flash_ids:
         try:
-            title = op.GetWindowTitle(h) or ""
-            cls = op.GetWindowClass(h) or ""
-            r = op.GetWindowRect(h)
-            sz = op.GetClientSize(h)
-            left, top_, right, bottom = int(r[0]), int(r[1]), int(r[2]), int(r[3])
-            w, hgt = int(sz[0]), int(sz[1])
+            fr = op.GetWindowRect(f)
+            fs = op.GetClientSize(f)
+            top = user32.GetAncestor(f, 2) or f       # GA_ROOT
+            title = op.GetWindowTitle(top) or ""
+            out.append({
+                "top_hwnd": top, "top_title": title,
+                "hwnd": f, "cls": "MacromediaFlashPlayerActiveX", "title": "",
+                "left": int(fr[0]), "top": int(fr[1]), "right": int(fr[2]), "bottom": int(fr[3]),
+                "w": int(fs[0]), "h": int(fs[1]), "kind": "CHILD",
+            })
         except Exception:
             continue
-        if "功勋红包" in title:          # 排除脚本自己的 GUI
-            continue
-        if left < -30000 or top_ < -30000 or w < 20 or hgt < 20:
-            continue
-        fh = op.EnumWindow(h, "", "MacromediaFlashPlayerActiveX", 2)
-        if fh and fh.strip():
-            f = int(fh.split(",")[0])
+
+    # 兜底：全局没有 Flash 时，枚举顶级窗口供选择
+    if not out:
+        try:
+            tops = [int(x) for x in op.EnumWindow(0, "", "", 4).split(",") if x]
+        except Exception:
+            tops = []
+        for h in tops:
             try:
-                fr = op.GetWindowRect(f)
-                fs = op.GetClientSize(f)
-                fw, fhh = int(fs[0]), int(fs[1])
+                title = op.GetWindowTitle(h) or ""
+                cls = op.GetWindowClass(h) or ""
+                r = op.GetWindowRect(h)
+                sz = op.GetClientSize(h)
+                w, hgt = int(sz[0]), int(sz[1])
+                if "功勋红包" in title:
+                    continue
+                if int(r[0]) < -30000 or int(r[1]) < -30000 or w < 20 or hgt < 20:
+                    continue
                 out.append({
                     "top_hwnd": h, "top_title": title,
-                    "hwnd": f, "cls": "MacromediaFlashPlayerActiveX", "title": "",
-                    "left": int(fr[0]), "top": int(fr[1]), "right": int(fr[2]), "bottom": int(fr[3]),
-                    "w": fw, "h": fhh, "kind": "CHILD",
+                    "hwnd": h, "cls": cls or "TOP", "title": title,
+                    "left": int(r[0]), "top": int(r[1]), "right": int(r[2]), "bottom": int(r[3]),
+                    "w": w, "h": hgt, "kind": "TOP",
                 })
-                continue
             except Exception:
-                pass
-        out.append({
-            "top_hwnd": h, "top_title": title,
-            "hwnd": h, "cls": cls or "TOP", "title": title,
-            "left": left, "top": top_, "right": right, "bottom": bottom,
-            "w": w, "h": hgt, "kind": "TOP",
-        })
+                continue
 
     def sort_key(t):
         cls_order = _CLS_PRIORITY.get(t["cls"], 99) if t["kind"] == "CHILD" else 100
