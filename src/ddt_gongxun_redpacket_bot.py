@@ -45,6 +45,7 @@ TPL_DIR = PROJECT_ROOT / "assets" / "gongxun_templates"
 POPUP_REF_PATH = PROJECT_ROOT / "assets" / "gongxun_popup_ref.png"
 OUT_DIR = PROJECT_ROOT / "output"
 OCR_PS1 = PROJECT_ROOT / "src" / "ocr_text.ps1"
+OCR_WORDS_PS1 = PROJECT_ROOT / "src" / "ocr_words.ps1"
 BASE_W, BASE_H = 1627, 814
 
 # 坐标基准：绑定的 MacromediaFlashPlayerActiveX 子窗口截图（1000x600）
@@ -58,7 +59,7 @@ BASE_W, BASE_H = 1000, 600
 PT_OPEN = (500, 415)          # 「开启」按钮中心
 PT_SELL_ALL = (249, 410)      # 「全部出售」按钮中心
 PT_MERIT = (422, 102)         # 「现有功勋 xxxx」框（点它弹出 快速购买）
-PT_LV5_TAB = (644, 357)       # 底部 5级 红包 tab 的中心（可选）
+PT_LV5_TAB = (497, 304)       # 底部 5级功勋红包 tab 的中心（OCR 实测；OCR 找不到时兜底用）
 PT_CONTINUOUS_CHECK = (643, 431)  # 「连续开启」复选框（必须勾上：连开会自动停，满了自动停）
 # 左边 5列x6行 奖励格（一共 30 个格子）
 GRID_L, GRID_T, GRID_R, GRID_B = 82, 100, 311, 375
@@ -864,6 +865,61 @@ def ocr_text(im: Image.Image) -> str:
         return text
     except Exception:
         return ""
+
+
+def ocr_words(im: Image.Image) -> list[tuple[str, int, int, int, int]]:
+    """OCR 返回 [(文字, x, y, w, h), ...]（带每个词的位置框）。"""
+    try:
+        OUT_DIR.mkdir(parents=True, exist_ok=True)
+        p = OUT_DIR / "ocr_tmp.png"
+        im.save(p)
+        r = subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(OCR_WORDS_PS1), str(p)],
+            capture_output=True, timeout=25,
+            creationflags=0x08000000,
+        )
+        out = []
+        for line in ((r.stdout or b"").decode("utf-8", "replace")).splitlines():
+            parts = line.split("\t")
+            if len(parts) == 5:
+                out.append((parts[0], int(float(parts[1])), int(float(parts[2])),
+                            int(float(parts[3])), int(float(parts[4]))))
+        return out
+    except Exception:
+        return []
+
+
+def find_level5_tab(im: Image.Image, win: WinInfo) -> tuple[int, int]:
+    """用 OCR 找到「5级功勋红包」tab 的中心点，点它选 5级（找不到时退回基准坐标）。"""
+    words = ocr_words(im)
+    # 找 tab 带里的数字「5」，取最靠右的那个（5级在 3级 右边）
+    cands = []
+    for t, x, y, w, h in words:
+        s = t.strip()
+        if 250 <= y <= 360 and 300 <= x <= 760 and ("5" in s) and len(s) <= 3:
+            cands.append((x, y, w, h))
+    if not cands:
+        return _sc(win, PT_LV5_TAB)
+    cands.sort(key=lambda c: -c[0])
+    x5, y5, w5, h5 = cands[0]
+    # 把「5」附近的 tab 文字都框进来，点整个 tab 的中心
+    xs = [x5, x5 + w5]; ys = [y5, y5 + h5]
+    for t, x, y, w, h in words:
+        if 250 <= y <= 360 and x5 - 20 <= x <= x5 + 120 and abs(y - y5) <= 22:
+            xs.append(x); xs.append(x + w); ys.append(y); ys.append(y + h)
+    return ((min(xs) + max(xs)) // 2, (min(ys) + max(ys)) // 2)
+
+
+def level5_tab_selected(im: Image.Image, pt: tuple[int, int]) -> bool:
+    """5级 tab 被选中时呈橙色高亮，统计该 tab 附近的橙色像素判断是否选中。"""
+    x, y = pt
+    crop = im.crop((max(0, x - 75), max(0, y - 16), min(im.width, x + 75), min(im.height, y + 16)))
+    a = np.asarray(crop).astype(int)
+    if a.size == 0:
+        return False
+    r, g, b = a[:, :, 0], a[:, :, 1], a[:, :, 2]
+    orange = (r > 150) & (g > 60) & (g < 170) & (b < 110)
+    return int(orange.sum()) > 500
 
 
 # 功勋红包页面 / 快速购买页面 的关键字（OCR 命中即认为在该页）

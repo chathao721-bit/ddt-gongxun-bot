@@ -191,7 +191,23 @@ class GongxunStateMachine:
         if not bot.continuous_checked(self.win, self.shot):
             self._emit("[FSM] 连续开启没有勾 -> 点勾")
             bot.click(self.win, bot.PT_CONTINUOUS_CHECK, 0.25)
-        self._emit("[FSM] 点击「开启」")
+        # 必须先选中 5级功勋红包，再点开启，绝不允许点到 3级
+        pt = bot.find_level5_tab(self.shot, self.win)
+        self._emit(f"[FSM] 选择 5级功勋红包 tab @ {pt}")
+        bot.click_abs(self.win, pt[0], pt[1], 0.3)
+        ok = False
+        for _ in range(3):
+            time.sleep(0.5)
+            self.shot = bot.grab(self.win)
+            if bot.level5_tab_selected(self.shot, pt):
+                ok = True
+                break
+            bot.click_abs(self.win, pt[0], pt[1], 0.3)
+        if not ok:
+            self._emit("[FSM] 无法确认 5级 已选中（橙色高亮），停止避免误开 3级")
+            self._goto(State.ERROR, "5级tab未确认选中")
+            return
+        self._emit("[FSM] 已选中 5级功勋红包，点击「开启」")
         bot.click(self.win, bot.PT_OPEN, 0.25)
         self._goto(State.WAIT_OPENING, "已点开启")
 
