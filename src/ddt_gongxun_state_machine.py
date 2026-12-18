@@ -172,12 +172,15 @@ class GongxunStateMachine:
         self.win = bot.background_prepare(self.hwnd)   # 识别画面前先后台唤醒+去遮罩
         self.shot = bot.grab(self.win)
         occ, full = bot.grid_stats(self.win, self.shot)
+        btn = bot.opening_button_state(self.shot, self.win)
         self.count = bot.read_count_hint(self.shot)
         if self.assume_empty_first:
             self.count = 0
             self.assume_empty_first = False
-        self._emit(f"[FSM] 奖励格占用 {occ}/{bot.GRID_COLS*bot.GRID_ROWS} 已满={full} 5级数量OCR={self.count}")
-        if occ > 0:
+        self._emit(f"[FSM] 奖励格占用 {occ}/{bot.GRID_COLS*bot.GRID_ROWS} 已满={full} 开启按钮={btn} 5级数量OCR={self.count}")
+        if btn == "OPENING":
+            self._goto(State.WAIT_OPENING, "开启按钮还是灰色=正在开启，等待结束再识别")
+        elif occ > 0:
             self._goto(State.ANALYZE, "奖励格有物品 -> 识别收取/出售")
         else:
             self._goto(State.OPEN, "奖励格为空 -> 开启")
@@ -193,12 +196,16 @@ class GongxunStateMachine:
         self._goto(State.WAIT_OPENING, "已点开启")
 
     def _s_WAIT_OPENING(self):
-        """检测 2：是否正在开启 / 是否已满。若开启后格子一直为空，说明没红包了 -> 去购买。"""
+        """检测 2：用「开启」按钮颜色判断是否正在开启；开启结束后才识别。
+
+        - 按钮灰色 = 正在开启（OPENING）
+        - 按钮回到橙色 = 开启结束（IDLE）→ 再等两帧稳定后去识别
+        - 格子持续为空 6s = 没红包 → 自动购买
+        """
         t0 = time.time()
-        prev = bot.grab(self.win)
-        last_change = time.time()
         empty_since = None
-        self._emit("[FSM] 观察开启过程（画面变化=正在开启）...")
+        idle_streak = 0
+        self._emit("[FSM] 观察开启过程（开启按钮颜色=是否正在开启）...")
         while time.time() - t0 < 150.0:
             if self.stop_event is not None and self.stop_event.is_set():
                 self._goto(State.STOPPED, "收到停止请求"); return
@@ -208,9 +215,9 @@ class GongxunStateMachine:
             except Exception:
                 self.win = bot.background_prepare(self.hwnd)
                 cur = bot.grab(self.win)
-            d = bot._shot_diff(prev, cur)
+            btn = bot.opening_button_state(cur, self.win)
             occ, full = bot.grid_stats(self.win, cur)
-            # 没红包：点完开启后格子一直空 -> 6 秒后直接去买
+
             if occ == 0:
                 if empty_since is None:
                     empty_since = time.time()
@@ -221,16 +228,19 @@ class GongxunStateMachine:
                     return
             else:
                 empty_since = None
-            if d > 1.5:
-                prev = cur
-                last_change = time.time()
-            elif occ == bot.GRID_COLS * bot.GRID_ROWS or (time.time() - last_change >= 2.5):
-                # 满了 或 画面连续 2.5s 稳定（连续开启已停）——再等一帧稳定，避免“截图太快后几个没截到”
+
+            if btn == "IDLE":
+                idle_streak += 1
+            else:
+                idle_streak = 0
+
+            # 满格 或 按钮连续两拍都是 IDLE（开启已结束）→ 稳定后识别
+            if full or idle_streak >= 2:
                 self.shot = self._stable_shot()
                 occ2, full2 = bot.grid_stats(self.win, self.shot)
                 self._emit(f"[FSM] 开启结束: 占用 {occ2}/{bot.GRID_COLS*bot.GRID_ROWS} 已满={full2}")
                 if occ2 > 0:
-                    self._goto(State.ANALYZE, "有物品待处理")
+                    self._goto(State.ANALYZE, "开启结束，识别收取/出售")
                 else:
                     self._goto(State.BUY, "开启后仍为空 -> 无红包，自动购买")
                 return

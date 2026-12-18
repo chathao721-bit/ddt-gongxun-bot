@@ -795,6 +795,21 @@ def grid_stats(win: WinInfo, im: Image.Image) -> tuple[int, bool]:
     return occ, occ >= GRID_COLS * GRID_ROWS
 
 
+def opening_button_state(im: Image.Image, win: WinInfo) -> str:
+    """看「开启」按钮颜色判断是否正在开启：
+    - 橙色/有饱和度 = IDLE（没在开，可点）
+    - 灰/低饱和度 = OPENING（正在开启/按钮禁用）
+    """
+    x, y = _sc(win, PT_OPEN)
+    x0, y0 = max(0, x - 22), max(0, y - 13)
+    x1, y1 = min(im.width, x + 22), min(im.height, y + 13)
+    crop = np.asarray(im.crop((x0, y0, x1, y1)).convert("RGB"), dtype=np.int32)
+    if crop.size == 0:
+        return "UNKNOWN"
+    sat = float((crop.max(axis=2) - crop.min(axis=2)).mean())
+    return "IDLE" if sat >= 40 else "OPENING"
+
+
 def read_count_hint(im: Image.Image) -> int | None:
     """尝试用 pytesseract 读「5级红包」数量（没有装就返回 None -> 用 --assume-empty）。"""
     try:
