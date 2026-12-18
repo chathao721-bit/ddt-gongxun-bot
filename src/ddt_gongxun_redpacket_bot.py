@@ -776,6 +776,7 @@ def ocr_text(im: Image.Image) -> str:
         r = subprocess.run(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(OCR_PS1), str(p)],
             capture_output=True, timeout=25,
+            creationflags=0x08000000,   # CREATE_NO_WINDOW：不闪出 PowerShell 控制台，不抢游戏焦点/准心
         )
         text = (r.stdout or b"").decode("utf-8", "replace") + (r.stderr or b"").decode("utf-8", "replace")
         return text
