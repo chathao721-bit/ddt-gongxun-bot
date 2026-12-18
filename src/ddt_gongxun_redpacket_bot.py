@@ -479,7 +479,7 @@ def press_esc(pause=0.3, hwnd: int | None = None):
 
 
 # ----------------------------- 图像识别 ------------------------------------
-# 大漠「多点找图/多点找色」思路：从每个 keep 图标里取一个锚点色 + 若干偏移点的颜色，
+# 多点颜色特征思路：从每个 keep 图标里取一个锚点色 + 若干偏移点的颜色，
 # 在格子里找锚点色，再核对偏移点颜色，命中比例即颜色特征分。
 # 同时保留灰度形状相关（对缩放/底色更稳），两者融合做最终识别。
 
@@ -609,7 +609,7 @@ def _feature_score(cell_rgb: np.ndarray, feats: list) -> float:
 
 
 def _match_fp(cell_rgb: np.ndarray, fp: tuple) -> float:
-    """大漠 FindMultiColor 风格：找锚点色候选，按偏移点核对颜色，返回最高命中比例。"""
+    """多点颜色匹配：找锚点色候选，按偏移点核对颜色，返回最高命中比例。"""
     anchor, offsets = fp
     if not offsets:
         return 0.0
@@ -1232,7 +1232,7 @@ def input_99_background(hwnd: int) -> None:
 
 
 def send_text_dm_style(hwnd: int, text: str) -> None:
-    """大漠 SendString 风格：用 SendMessageTimeout 给窗口发 WM_KEYDOWN/WM_CHAR/WM_KEYUP。
+    """后台文本发送：用 SendMessageTimeout 给窗口发 WM_KEYDOWN/WM_CHAR/WM_KEYUP。
 
     有些 Flash 输入框对 PostMessage 没反应、对同步 SendMessage 有反应，先试这个。
     """
@@ -1314,7 +1314,7 @@ def do_buy(win: WinInfo, buy_count: int = 99) -> None:
     cpt = (btn[0] - 26, btn[1] - 84)
     click_abs(win, cpt[0], cpt[1], 0.2)
     time.sleep(0.3)
-    # 全后台输入 99：剪贴板 Ctrl+A/Ctrl+V；不生效再补大漠式 SendMessage，绝不抢前台
+    # 全后台输入 99：剪贴板 Ctrl+A/Ctrl+V；不生效再补 SendMessageTimeout 后台发送，绝不抢前台
     input_99_background(win.hwnd)
     time.sleep(0.4)
     send_text_dm_style(win.hwnd, str(buy_count))
