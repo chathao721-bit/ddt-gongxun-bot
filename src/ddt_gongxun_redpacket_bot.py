@@ -1,0 +1,955 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+弹弹堂（体验服 Flash - 糖果游戏浏览器）「5级功勋红包」全自动脚本
+
+功能
+  1. 自动点「开启」开 5级功勋红包
+  2. 开完看左边奖励格：只把「强化石4级」和 4 类「极武器」点进背包
+     （极·黑白家电 / 极·畅通利器 / 极·医用工具箱 / 极·司马砸缸 / 极·牛顿水果篮 的基础款；红包只出基础武器）
+  3. 其余奖励一律点「全部出售」
+  4. 底部 5级红包数量为 0 时：点「现有功勋」→ 快速购买 → 5级 → 购买
+
+依赖：Windows + Python 3.10+；pip install pillow numpy
+运行前：把游戏里的「开启功勋红包」窗口打开（就是你截图那个样子），并选中 5 级；
+**保持「连续开启」勾上**（连续开启会自动连续开，满了会自动停，不用手动一轮轮点）。
+
+用法：
+  python ddt_gongxun_redpacket_bot.py --list-windows
+  python ddt_gongxun_redpacket_bot.py --dry-run         # 只截图 + 识别，不点
+  python ddt_gongxun_redpacket_bot.py --run --rounds 50 # 真正执行
+  python ddt_gongxun_redpacket_bot.py --run --window-title 大号
+
+所有坐标以 1627x814 的窗口截图为基准（脚本会按当前窗口大小自动缩放）。
+如果窗口不一样大，先 --dry-run 看 bot_dryrun.png 里的坐标框。
+"""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import ctypes.wintypes as wt
+import json
+import os
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+HERE = Path(__file__).resolve().parent
+PROJECT_ROOT = HERE.parent if HERE.name == "src" else HERE
+TPL_DIR = PROJECT_ROOT / "assets" / "gongxun_templates"
+POPUP_REF_PATH = PROJECT_ROOT / "assets" / "gongxun_popup_ref.png"
+OUT_DIR = PROJECT_ROOT / "output"
+BASE_W, BASE_H = 1627, 814
+
+# 坐标基准：绑定的 MacromediaFlashPlayerActiveX 子窗口截图（1000x600）
+# 之前按 1627x814 的 TangoWeb 整窗截图量的坐标已不再适用（Flash 画面大小不一样）
+BASE_W, BASE_H = 1000, 600
+
+# ---- 1000x600 Flash 子窗口截图坐标系下的 UI 坐标 ----------------------------
+# 依据 gongxun_popup_ref.png (912x442 的弹窗截图) 在 1000x600 PrintWindow 画面里的位置
+# 偏移 (52,32) 换算：popup_ref 坐标 + (52,32) = 1000x600 画面坐标。
+# 主窗口「开启功勋红包」
+PT_OPEN = (500, 415)          # 「开启」按钮中心
+PT_SELL_ALL = (249, 410)      # 「全部出售」按钮中心
+PT_MERIT = (422, 102)         # 「现有功勋 xxxx」框（点它弹出 快速购买）
+PT_LV5_TAB = (644, 357)       # 底部 5级 红包 tab 的中心（可选）
+PT_CONTINUOUS_CHECK = (643, 431)  # 「连续开启」复选框（必须勾上：连开会自动停，满了自动停）
+# 左边 5列x6行 奖励格（一共 30 个格子）
+GRID_L, GRID_T, GRID_R, GRID_B = 82, 100, 311, 375
+GRID_COLS, GRID_ROWS = 5, 6
+
+# 「快速购买」小窗（点现有功勋后）
+PT_QUICK_BUY = (490, 412)     # 「购买」按钮中心
+PT_QUICK_COUNT = (486, 337)   # 数量输入框（数字 1/9 所在）
+PT_QUICK_LEVEL5 = (618, 240)  # 快速购买里的 5级 红包图标中心
+
+
+# ---------------------------- Win32 helpers --------------------------------
+user32 = ctypes.windll.user32
+try:
+    ctypes.windll.shcore.SetProcessDpiAwareness(2)
+except Exception:
+    try:
+        user32.SetProcessDPIAware()
+    except Exception:
+        pass
+
+
+@dataclass
+class WinInfo:
+    hwnd: int
+    title: str
+    left: int
+    top: int
+    right: int
+    bottom: int
+    pid: int = 0
+
+    @property
+    def w(self) -> int:
+        return self.right - self.left
+
+    @property
+    def h(self) -> int:
+        return self.bottom - self.top
+
+
+def enum_windows() -> list[WinInfo]:
+    out: list[WinInfo] = []
+    proc = ctypes.WINFUNCTYPE(ctypes.c_bool, wt.HWND, wt.LPARAM)
+
+    def cb(h, _l):
+        if user32.IsWindowVisible(h):
+            n = user32.GetWindowTextLengthW(h)
+            buf = ctypes.create_unicode_buffer(n + 1)
+            user32.GetWindowTextW(h, buf, n + 1)
+            title = buf.value
+            if title:
+                r = wt.RECT()
+                user32.GetWindowRect(h, ctypes.byref(r))
+                pid = wt.DWORD()
+                user32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+                out.append(WinInfo(h, title, r.left, r.top, r.right, r.bottom, int(pid.value)))
+        return True
+
+    user32.EnumWindows(proc(cb), 0)
+    return out
+
+
+def pick_window(keyword: str | None = None) -> WinInfo:
+    wins = [w for w in enum_windows() if "弹弹堂" in w.title]
+    if keyword:
+        wins = [w for w in wins if keyword in w.title]
+    if not wins:
+        raise SystemExit("找不到弹弹堂窗口，请确认游戏已打开（用 --list-windows 看窗口标题）")
+    # 优先用前台窗口
+    fg = user32.GetForegroundWindow()
+    for w in wins:
+        if w.hwnd == fg:
+            return w
+    # 否则选面积最大的（不要选被遮的 0 面积窗口）
+    return max(wins, key=lambda w: w.w * w.h)
+
+
+def win_info_of(hwnd: int) -> WinInfo:
+    """按当前状态取窗口的 WinInfo（窗口大小/位置每次都要重新取，别用旧快照）。"""
+    n = user32.GetWindowTextLengthW(hwnd)
+    buf = ctypes.create_unicode_buffer(n + 1)
+    user32.GetWindowTextW(hwnd, buf, n + 1)
+    r = wt.RECT()
+    user32.GetWindowRect(hwnd, ctypes.byref(r))
+    return WinInfo(hwnd, buf.value, r.left, r.top, r.right, r.bottom)
+
+
+def _class_name(hwnd: int) -> str:
+    buf = ctypes.create_unicode_buffer(256)
+    user32.GetClassNameW(hwnd, buf, 256)
+    return buf.value
+
+
+def find_flash_child(top_hwnd: int) -> int | None:
+    """找到 TangoWeb/Tango3 窗口里的 Flash 控件子窗口（类名 MacromediaFlashPlayerActiveX）。
+
+    游戏画面是 Flash 底层窗口，光标和抓屏都要对着这个子窗口的坐标，不是整个浏览器窗口。
+    """
+    arr: list[int] = []
+    proc = ctypes.WINFUNCTYPE(ctypes.c_bool, wt.HWND, wt.LPARAM)
+
+    def cb(h, _l):
+        if _class_name(h) == "MacromediaFlashPlayerActiveX":
+            arr.append(h)
+        return True
+
+    try:
+        user32.EnumChildWindows(top_hwnd, proc(cb), 0)
+    except Exception:
+        return None
+    return arr[0] if arr else None
+
+
+# 游戏画面可能出现在这些子窗口类里（Flash ActiveX / IE 内核渲染层）
+_GAME_SURFACE_CLASSES = (
+    "MacromediaFlashPlayerActiveX",
+    "Internet Explorer_Server",
+    "Shell DocObject View",
+    "Shell Embedding",
+)
+_CLS_PRIORITY = {cls: i for i, cls in enumerate(_GAME_SURFACE_CLASSES)}
+
+
+def child_windows(top_hwnd: int) -> list[dict]:
+    """列出顶层窗口的全部后代子窗口（类名、标题、屏幕矩形、大小），供用户选择真正的游戏画面。"""
+    arr: list[dict] = []
+    proc = ctypes.WINFUNCTYPE(ctypes.c_bool, wt.HWND, wt.LPARAM)
+
+    def cb(h, _l):
+        cls = _class_name(h)
+        n = user32.GetWindowTextLengthW(h)
+        buf = ctypes.create_unicode_buffer(n + 1)
+        user32.GetWindowTextW(h, buf, n + 1)
+        r = wt.RECT()
+        user32.GetWindowRect(h, ctypes.byref(r))
+        arr.append({
+            "hwnd": h, "cls": cls, "title": buf.value,
+            "left": r.left, "top": r.top, "right": r.right, "bottom": r.bottom,
+            "w": r.right - r.left, "h": r.bottom - r.top,
+        })
+        return True
+
+    try:
+        user32.EnumChildWindows(top_hwnd, proc(cb), 0)
+    except Exception:
+        pass
+    return arr
+
+
+def enum_bind_targets() -> list[dict]:
+    """列出所有可绑定候选（不用「弹弹堂」当检索词，避免漏掉改了标题的游戏窗口）：
+    - 遍历所有可见顶层窗口（排除本脚本、排除最小化/极小窗口）；
+    - 每个窗口先列出可能的游戏子窗口（Flash/IE 渲染层，一般 1000x600）；
+    - 最后补一条顶层窗口本身。
+    排序：Flash > IE_Server > DocObject > Embedding > 顶层；同类型面积大的在前。
+    """
+    out: list[dict] = []
+    own = os.getpid()
+    for w in enum_windows():
+        if w.pid == own or "功勋红包自动脚本" in w.title:
+            continue
+        # 跳过最小化（坐标 -32000）或过小的窗口
+        if w.left < -30000 or w.top < -30000 or w.w < 20 or w.h < 20:
+            continue
+        fh = find_flash_child(w.hwnd)
+        if fh:
+            # 有 Flash 子窗口就只列它（真正的游戏画面），避免绑到 IE_Server / 壳窗口
+            wi = win_info_of(fh)
+            out.append({
+                "top_hwnd": w.hwnd, "top_title": w.title,
+                "hwnd": fh, "cls": "MacromediaFlashPlayerActiveX", "title": "",
+                "left": wi.left, "top": wi.top, "right": wi.right, "bottom": wi.bottom,
+                "w": wi.w, "h": wi.h, "kind": "CHILD",
+            })
+            continue
+        for c in child_windows(w.hwnd):
+            if c["cls"] in _GAME_SURFACE_CLASSES and c["w"] >= 80 and c["h"] >= 80:
+                out.append({
+                    "top_hwnd": w.hwnd, "top_title": w.title,
+                    "hwnd": c["hwnd"], "cls": c["cls"], "title": c["title"],
+                    "left": c["left"], "top": c["top"], "right": c["right"], "bottom": c["bottom"],
+                    "w": c["w"], "h": c["h"], "kind": "CHILD",
+                })
+        out.append({
+            "top_hwnd": w.hwnd, "top_title": w.title,
+            "hwnd": w.hwnd, "cls": _class_name(w.hwnd) or "TOP", "title": w.title,
+            "left": w.left, "top": w.top, "right": w.right, "bottom": w.bottom,
+            "w": w.w, "h": w.h, "kind": "TOP",
+        })
+
+    def sort_key(t):
+        cls_order = _CLS_PRIORITY.get(t["cls"], 99) if t["kind"] == "CHILD" else 100
+        return (cls_order, -(t["w"] * t["h"]))
+
+    out.sort(key=sort_key)
+    return out
+
+
+def enum_game_targets() -> list[dict]:
+    """列出可绑定的游戏目标：每个带 Flash 子窗口的弹弹堂窗口一条（没有子窗口的用顶层窗口兜底）。"""
+    out = []
+    own = os.getpid()
+    for w in enum_windows():
+        # 排除本脚本自己的 GUI 窗口（标题含「功勋红包自动脚本」），否则会被当成游戏窗口
+        if w.pid == own or "功勋红包自动脚本" in w.title:
+            continue
+        if "弹弹堂" not in w.title:
+            continue
+        fh = find_flash_child(w.hwnd)
+        wi = win_info_of(fh) if fh else w
+        out.append({
+            "top_hwnd": w.hwnd, "title": w.title,
+            "flash_hwnd": fh or w.hwnd, "is_flash": bool(fh),
+            "left": wi.left, "top": wi.top, "right": wi.right, "bottom": wi.bottom,
+            "w": wi.w, "h": wi.h,
+        })
+    # 有 Flash 子窗口的排前面（那才是真正的游戏画面），同类型里面积大的优先
+    out.sort(key=lambda t: (0 if t["is_flash"] else 1, -(t["w"] * t["h"])))
+    return out
+
+
+def wake_window(hwnd: int, click_center: bool = True) -> WinInfo:
+    """手动唤醒：沿父链恢复所有最小化祖先并置前；再点画面中心去掉「点击继续」遮罩。"""
+    chain: list[int] = []
+    h = hwnd
+    while h:
+        chain.append(h)
+        h = user32.GetParent(h)
+    for hh in chain:
+        if user32.IsIconic(hh):
+            user32.ShowWindow(hh, 9)   # SW_RESTORE
+    top = chain[-1] if chain else hwnd
+    user32.ShowWindow(top, 5)       # SW_SHOW
+    user32.SetWindowPos(top, -1, 0, 0, 0, 0, 0x0003)  # HWND_TOPMOST | NOMOVE | NOSIZE
+    user32.SetForegroundWindow(top)
+    user32.BringWindowToTop(top)
+    time.sleep(0.15)
+    user32.SetWindowPos(top, -2, 0, 0, 0, 0, 0x0003)  # NOTOPMOST
+    time.sleep(0.25)
+    wi = win_info_of(hwnd)
+    if click_center and wi.w > 0 and wi.h > 0:
+        cx = (wi.right - wi.left) // 2
+        cy = (wi.bottom - wi.top) // 2
+        lp = (cy << 16) | cx
+        user32.PostMessageW(hwnd, 0x0201, 1, lp)   # WM_LBUTTONDOWN
+        user32.PostMessageW(hwnd, 0x0202, 0, lp)   # WM_LBUTTONUP
+        time.sleep(0.25)
+        wi = win_info_of(hwnd)
+    return wi
+
+
+def _printwindow_grab(win: WinInfo) -> Image.Image | None:
+    """后台截图：PrintWindow(PW_RENDERFULLCONTENT) 直接从窗口取图 —— 不需要窗口在前台/可见。"""
+    gdi32 = ctypes.windll.gdi32
+
+    class BITMAPINFOHEADER(ctypes.Structure):
+        _fields_ = [
+            ("biSize", wt.DWORD), ("biWidth", wt.LONG), ("biHeight", wt.LONG),
+            ("biPlanes", wt.WORD), ("biBitCount", wt.WORD), ("biCompression", wt.DWORD),
+            ("biSizeImage", wt.DWORD), ("biXPelsPerMeter", wt.LONG),
+            ("biYPelsPerMeter", wt.LONG), ("biClrUsed", wt.DWORD), ("biClrImportant", wt.DWORD),
+        ]
+
+    w, h = win.w, win.h
+    if w <= 0 or h <= 0:
+        return None
+    hdc = user32.GetWindowDC(win.hwnd)
+    mfc = gdi32.CreateCompatibleDC(hdc)
+    bmp = gdi32.CreateCompatibleBitmap(hdc, w, h)
+    old = gdi32.SelectObject(mfc, bmp)
+    try:
+        ok = user32.PrintWindow(win.hwnd, mfc, 2)  # PW_RENDERFULLCONTENT
+        if not ok:
+            return None
+        bmi = BITMAPINFOHEADER()
+        bmi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+        bmi.biWidth = w; bmi.biHeight = -h; bmi.biPlanes = 1; bmi.biBitCount = 32
+        buf = ctypes.create_string_buffer(w * h * 4)
+        gdi32.GetDIBits(mfc, bmp, 0, h, buf, ctypes.byref(bmi), 0)
+        im = Image.frombuffer("RGBA", (w, h), buf, "raw", "BGRA", 0, 1).convert("RGB")
+        # 全黑多半是没渲染出来 -> 交给调用方 fallback
+        if im.convert("L").getextrema()[1] < 8:
+            return None
+        return im
+    finally:
+        gdi32.SelectObject(mfc, old); gdi32.DeleteObject(bmp); gdi32.DeleteDC(mfc); user32.ReleaseDC(win.hwnd, hdc)
+
+
+def background_wake(hwnd: int) -> WinInfo:
+    """后台唤醒：沿父链把所有最小化的祖先窗口 SW_SHOWNOACTIVATE 恢复，再刷新画面。
+
+    不 SetForegroundWindow、不抢焦点、不移动位置。
+    """
+    chain: list[int] = []
+    h = hwnd
+    while h:
+        chain.append(h)
+        h = user32.GetParent(h)
+    for hh in chain:
+        if user32.IsIconic(hh):
+            user32.ShowWindow(hh, 4)  # SW_SHOWNOACTIVATE
+            time.sleep(0.2)
+    top = chain[-1] if chain else hwnd
+    # SWP_NOSIZE|NOMOVE|NOZORDER|NOACTIVATE|SHOWWINDOW
+    user32.SetWindowPos(top, 0, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0040)
+    user32.RedrawWindow(top, None, None, 0x0001 | 0x0100)  # RDW_INVALIDATE | RDW_UPDATENOW
+    time.sleep(0.2)
+    return win_info_of(hwnd)
+
+
+def grab(win: WinInfo) -> Image.Image:
+    """后台抓屏：只用 PrintWindow 从窗口直接取图，绝不用屏幕截图。
+
+    屏幕截图会受用户前台窗口影响（截到的是盖在游戏上面的别的窗口），所以：
+      - 先 PrintWindow；
+      - 失败 -> background_wake() 无激活恢复+刷新，再 PrintWindow；
+      - 仍失败 -> 抛 RuntimeError，让状态机进入 ERROR 并提示，而不是去截别的画面。
+    """
+    im = _printwindow_grab(win)
+    if im is None:
+        try:
+            background_wake(win.hwnd)
+            im = _printwindow_grab(win_info_of(win.hwnd))
+        except Exception:
+            im = None
+    if im is not None:
+        return im
+    raise RuntimeError("后台取不到游戏画面(窗口未渲染/被最小化)。请点一次「手动唤醒窗口」，并让游戏窗口处于已恢复状态。")
+
+
+def has_click_overlay(im: Image.Image) -> bool:
+    """「点击游戏画面 继续操作」遮罩会让整幅画面明显变暗（均值 32 vs 正常 107）。"""
+    a = np.asarray(im.convert("L"), dtype=np.float32)
+    return float(a.mean()) < 75.0
+
+
+def background_prepare(hwnd: int) -> WinInfo:
+    """每次识别/点击前调用：后台唤醒 + 去掉「点击继续」遮罩，不抢焦点。"""
+    wi = background_wake(hwnd)
+    try:
+        im = _printwindow_grab(wi)
+    except Exception:
+        im = None
+    if im is not None and has_click_overlay(im):
+        cx = max(1, (wi.right - wi.left) // 2)
+        cy = max(1, (wi.bottom - wi.top) // 2)
+        lp = (cy << 16) | (cx & 0xFFFF)
+        user32.PostMessageW(hwnd, 0x0200, 0, lp)
+        user32.PostMessageW(hwnd, 0x0201, 1, lp)
+        user32.PostMessageW(hwnd, 0x0202, 0, lp)
+        time.sleep(0.3)
+        wi = win_info_of(hwnd)
+    return wi
+
+
+def _sc(win: WinInfo, pt):
+    """把 1000x600 基准坐标换算成实际窗口截图坐标。
+
+    若已经用 locate_popup 定位到「开启功勋红包」弹窗，就按弹窗位置映射；
+    否则退回按窗口尺寸等比例缩放。
+    """
+    if _popup_loc is not None:
+        px, py, s = _popup_loc
+        return int(round(px + (pt[0] - POPUP_L) * s)), int(round(py + (pt[1] - POPUP_T) * s))
+    return int(round(pt[0] * win.w / BASE_W)), int(round(pt[1] * win.h / BASE_H))
+
+
+def click_abs(win: WinInfo, x: int, y: int, pause: float = 0.25):
+    """后台点击：PostMessage 给 Flash 子窗口(客户区坐标)，不移动鼠标、不抢焦点。"""
+    lp = (int(y) << 16) | (int(x) & 0xFFFF)
+    user32.PostMessageW(win.hwnd, 0x0200, 0, lp)  # WM_MOUSEMOVE
+    user32.PostMessageW(win.hwnd, 0x0201, 1, lp)  # WM_LBUTTONDOWN
+    user32.PostMessageW(win.hwnd, 0x0202, 0, lp)  # WM_LBUTTONUP
+    time.sleep(pause)
+
+
+def click(win: WinInfo, pt, pause=0.25):
+    x, y = _sc(win, pt)
+    click_abs(win, x, y, pause)
+
+
+def post_key(hwnd: int, vk: int, pause: float = 0.05):
+    user32.PostMessageW(hwnd, 0x0100, vk, 0)  # WM_KEYDOWN
+    user32.PostMessageW(hwnd, 0x0101, vk, 0)  # WM_KEYUP
+    time.sleep(pause)
+
+
+def post_text(hwnd: int, text: str, pause: float = 0.05):
+    for ch in text:
+        user32.PostMessageW(hwnd, 0x0102, ord(ch), 0)  # WM_CHAR
+        time.sleep(pause)
+
+
+def press_enter(pause=0.4, hwnd: int | None = None):
+    if hwnd:
+        post_key(hwnd, 0x0D, pause)
+    else:
+        user32.keybd_event(0x0D, 0, 0, 0); user32.keybd_event(0x0D, 0, 2, 0); time.sleep(pause)
+
+
+def press_esc(pause=0.3, hwnd: int | None = None):
+    if hwnd:
+        post_key(hwnd, 0x1B, pause)
+    else:
+        user32.keybd_event(0x1B, 0, 0, 0); user32.keybd_event(0x1B, 0, 2, 0); time.sleep(pause)
+
+
+# ----------------------------- 图像识别 ------------------------------------
+# 大漠「多点找图/多点找色」思路：从每个 keep 图标里取一个锚点色 + 若干偏移点的颜色，
+# 在格子里找锚点色，再核对偏移点颜色，命中比例即颜色特征分。
+# 同时保留灰度形状相关（对缩放/底色更稳），两者融合做最终识别。
+
+_TPL_FP: dict[str, tuple] = {}    # name -> (anchor_rgb, [(dx,dy,rgb), ...])
+_TPL_GRAY: dict[str, np.ndarray] = {}  # name -> 原始灰度 2D
+_MATCH_TOL = 60                   # 多点颜色每通道容差
+_MATCH_RATIO = 0.45               # 融合分阈值
+_MATCH_MARGIN = 0.03              # 第一名要比第二名高出这么多才认
+
+
+def _sample_fingerprint(icon_path: Path) -> tuple:
+    """从图标里提取「锚点色 + 偏移点色」指纹。锚点取饱和度最高的不透明像素。"""
+    im = Image.open(icon_path)
+    if im.mode != "RGBA":
+        im = im.convert("RGBA")
+    rgba = np.asarray(im)
+    rgb = rgba[:, :, :3].astype(np.int32)
+    alpha = rgba[:, :, 3]
+    mask = alpha > 128
+    if int(mask.sum()) < 12:
+        mask = np.ones(alpha.shape, dtype=bool)
+    ys, xs = np.where(mask)
+    sat = rgb.max(axis=2) - rgb.min(axis=2)
+    idx = int(np.argmax(sat.astype(np.float32) * mask.astype(np.float32)))
+    ay, ax = ys[idx], xs[idx]
+    anchor = (int(rgb[ay, ax, 0]), int(rgb[ay, ax, 1]), int(rgb[ay, ax, 2]))
+    h, w = alpha.shape
+    offsets: list[tuple[int, int, tuple[int, int, int]]] = []
+    for k in range(18):
+        fx = 0.08 + 0.84 * ((k * 0.61803398875) % 1.0)
+        fy = 0.08 + 0.84 * ((k * 0.754877666) % 1.0)
+        x, y = int(fx * w), int(fy * h)
+        if not mask[y, x]:
+            continue
+        offsets.append((x - ax, y - ay, (int(rgb[y, x, 0]), int(rgb[y, x, 1]), int(rgb[y, x, 2]))))
+    return (anchor, offsets)
+
+
+def load_keep_templates() -> list[str]:
+    """读 gongxun_templates/keep_*.png，生成多点颜色指纹 + 灰度模板。返回模板名列表。"""
+    _TPL_FP.clear()
+    _TPL_GRAY.clear()
+    names: list[str] = []
+    for p in sorted(TPL_DIR.glob("keep_*.png")):
+        _TPL_FP[p.stem] = _sample_fingerprint(p)
+        _TPL_GRAY[p.stem] = np.asarray(Image.open(p).convert("L"), dtype=np.float32)
+        names.append(p.stem)
+    return names
+
+
+def _match_fp(cell_rgb: np.ndarray, fp: tuple) -> float:
+    """大漠 FindMultiColor 风格：找锚点色候选，按偏移点核对颜色，返回最高命中比例。"""
+    anchor, offsets = fp
+    if not offsets:
+        return 0.0
+    H, W = cell_rgb.shape[:2]
+    diff = np.abs(cell_rgb.astype(np.int32) - np.array(anchor)).max(axis=2)
+    ys, xs = np.where(diff <= _MATCH_TOL)
+    if len(xs) == 0:
+        return 0.0
+    cand = list(zip(xs.tolist(), ys.tolist()))
+    if len(cand) > 150:
+        cand = cand[::max(1, len(cand) // 150)][:150]
+    best = 0.0
+    for scale in (0.45, 0.60, 0.75, 0.90):
+        off = [(int(round(dx * scale)), int(round(dy * scale)), rgb) for dx, dy, rgb in offsets]
+        for ax, ay in cand:
+            ok = 0
+            for dx, dy, (r, g, b) in off:
+                px, py = ax + dx, ay + dy
+                if 0 <= px < W and 0 <= py < H:
+                    pr, pg, pb = cell_rgb[py, px]
+                    if abs(pr - r) <= _MATCH_TOL and abs(pg - g) <= _MATCH_TOL and abs(pb - b) <= _MATCH_TOL:
+                        ok += 1
+            sc = ok / len(off)
+            if sc > best:
+                best = sc
+    return best
+
+
+def _gray_slide_score(cell_gray: np.ndarray, tpl_gray: np.ndarray) -> float:
+    """灰度多尺度滑窗归一化相关（形状特征，抗缩放）。做降采样+步长2，控制耗时。"""
+    from numpy.lib.stride_tricks import sliding_window_view
+
+    h, w = cell_gray.shape
+    k = max(1, max(h, w) // 48)          # 降采样到 ≤48
+    c = cell_gray[::k, ::k].astype(np.float32)
+    hh, ww = c.shape
+    best = -1.0
+    ti = Image.fromarray(tpl_gray.astype(np.uint8))
+    for frac in (0.55, 0.7, 0.85, 1.0):
+        s = int(round(min(hh, ww) * frac))
+        if s < 8 or s > min(hh, ww):
+            continue
+        v = np.asarray(ti.resize((s, s)), dtype=np.float32).ravel()
+        v = (v - v.mean()) / (v.std() + 1e-6)
+        wins = sliding_window_view(c, (s, s))[::2, ::2].reshape(-1, s * s)
+        if wins.shape[0] == 0:
+            continue
+        wm = wins.mean(axis=1, keepdims=True)
+        ws = wins.std(axis=1, keepdims=True) + 1e-6
+        sc = ((wins - wm) / ws @ v) / (s * s)
+        mx = float(sc.max())
+        if mx > best:
+            best = mx
+    return best
+
+
+def _gray_norm(im: Image.Image) -> np.ndarray:
+    g = np.asarray(im.convert("L")).astype(np.float32)
+    return (g - g.mean()) / (g.std() + 1e-6)
+
+
+def cell_boxes(win: WinInfo):
+    """返回 5x6=30 个格子的 (r,c, (l,t,r,b)) -- 实际窗口截图坐标。"""
+    x0, y0 = _sc(win, (GRID_L, GRID_T))
+    x1, y1 = _sc(win, (GRID_R, GRID_B))
+    cw = (x1 - x0) / GRID_COLS
+    ch = (y1 - y0) / GRID_ROWS
+    for r in range(GRID_ROWS):
+        for c in range(GRID_COLS):
+            yield r, c, (int(x0 + c * cw), int(y0 + r * ch), int(x0 + (c + 1) * cw), int(y0 + (r + 1) * ch))
+
+
+def cell_is_empty(cell: Image.Image) -> bool:
+    """空格子是均匀的浅米黄（std 约 23-32）；有物品时颜色杂乱（std 约 60-85）。"""
+    a = np.asarray(cell.convert("L")).astype(np.float32)
+    return a.std() < 45 or a.mean() > 220
+
+
+def match_keep(cell: Image.Image, tpls, verbose: bool = True) -> str | None:
+    """特征融合识别：灰度形状相关(0.6) + 大漠多点颜色特征(0.4)，取分最高模板。
+
+    要求：最高分 >= _MATCH_RATIO，且比第二名高出 _MATCH_MARGIN，否则返回 None（保守）。
+    """
+    if not tpls:
+        return None
+    gray = np.asarray(cell.convert("L"), dtype=np.float32)
+    rgb = np.asarray(cell.convert("RGB"), dtype=np.int32)
+    top1 = top2 = -1.0
+    name = None
+    for nm in tpls:
+        g = _gray_slide_score(gray, _TPL_GRAY.get(nm)) if nm in _TPL_GRAY else 0.0
+        fp = _TPL_FP.get(nm)
+        mp = _match_fp(rgb, fp) if fp else 0.0
+        sc = 0.6 * g + 0.4 * mp
+        if sc > top1:
+            top2, top1 = top1, sc
+            name = nm
+        elif sc > top2:
+            top2 = sc
+    ok = (top1 >= _MATCH_RATIO) and (top1 - top2 >= _MATCH_MARGIN)
+    if verbose:
+        print(f"    best fused score: {round(top1,3)} {name} margin={round(top1-top2,3)}") if top1 > 0.2 else None
+    return name if ok else None
+
+
+def annotate(im: Image.Image, win: WinInfo) -> Image.Image:
+    im = im.copy()
+    d = ImageDraw.Draw(im)
+    for pt, lab in [(PT_OPEN, "OPEN"), (PT_SELL_ALL, "SELL_ALL"), (PT_MERIT, "MERIT"),
+                    (PT_QUICK_BUY, "QB_BUY"), (PT_QUICK_COUNT, "QB_CNT"), (PT_QUICK_LEVEL5, "QB_LV5")]:
+        x, y = _sc(win, pt)
+        d.ellipse((x - 4, y - 4, x + 4, y + 4), outline="red", width=2)
+        d.text((x + 5, y - 5), lab, fill="red")
+    for r, c, b in cell_boxes(win):
+        d.rectangle(b, outline="lime", width=1)
+    return im
+
+
+def annotate_detected(im: Image.Image, win: WinInfo, tpls):
+    """在画面上把识别结果圈出来：绿框=可留物(keep)，红框=有物品但未识别(垃圾/未知)。
+
+    返回 (标注后的图, keep数量, 未识别数量)。
+    """
+    im = im.copy()
+    d = ImageDraw.Draw(im)
+    keep_n = unk_n = 0
+    for r, c, b in cell_boxes(win):
+        cell = im.crop(b)
+        if cell_is_empty(cell):
+            continue
+        nm = match_keep(cell, tpls, verbose=False)
+        if nm:
+            color = (0, 255, 0)
+            label = nm.replace("keep_ji_", "极·").replace("keep_qianghuashi4", "强化石4级")
+            keep_n += 1
+        else:
+            color = (255, 70, 70)
+            label = "?"
+            unk_n += 1
+        d.rectangle(b, outline=color, width=2)
+        d.text((b[0] + 1, max(0, b[1] - 12)), label, fill=color)
+    return im, keep_n, unk_n
+
+
+# ----------------------------- 自动化主流程 --------------------------------
+
+# 「开启功勋红包」弹窗 参考截图是 gongxun_popup_ref.png (912x442)。不再假定它固定在 (52,32)，
+# 而是每次用多尺度滑窗在整幅抓屏里定位它（这样绑定 Flash 子窗口 / IE_Server / 整个壳窗口都能找到）。
+POPUP_L, POPUP_T = 52, 32          # 参考弹窗在 1000x600 Flash 画面里的默认偏移
+POPUP_W, POPUP_H = 912, 442
+POPUP_SCORE_MIN = 0.35             # popup 结构相似度阈值
+
+_popup_loc: tuple | None = None    # 最近一次定位: (px, py, scale)（弹窗左上角 + 缩放比）
+
+_ref_cache: dict[tuple[int, int], np.ndarray] = {}
+
+
+def _popup_ref_resized(w: int, h: int) -> np.ndarray:
+    key = (w, h)
+    if key not in _ref_cache:
+        ref = Image.open(POPUP_REF_PATH).convert("L").resize((w, h))
+        _ref_cache[key] = np.asarray(ref, dtype=np.float32)
+    return _ref_cache[key]
+
+
+def _masked_score_at(gray: np.ndarray, px: int, py: int, scale: float) -> float:
+    """在 (px,py,scale) 处，把奖励格区域遮掉后和参考弹窗做归一化相关。"""
+    tw, th = int(POPUP_W * scale), int(POPUP_H * scale)
+    if px < 0 or py < 0 or px + tw > gray.shape[1] or py + th > gray.shape[0]:
+        return -1.0
+    crop = np.asarray(Image.fromarray(gray[py:py + th, px:px + tw]).resize((96, 44)), dtype=np.float32)
+    ref = _popup_ref_resized(96, 44)
+    gx0, gx1 = int(30 / POPUP_W * 96), int(259 / POPUP_W * 96)
+    gy0, gy1 = int(68 / POPUP_H * 44), int(343 / POPUP_H * 44)
+    mask = np.ones((44, 96), dtype=bool)
+    mask[gy0:gy1, gx0:gx1] = False
+    a = crop[mask]
+    r = ref[mask]
+    a = (a - a.mean()) / (a.std() + 1e-6)
+    r = (r - r.mean()) / (r.std() + 1e-6)
+    return float((a * r).mean())
+
+
+def locate_popup(im: Image.Image) -> tuple[float, tuple | None]:
+    """多尺度滑窗定位「开启功勋红包」弹窗，返回 (score, (px,py,scale))。"""
+    from numpy.lib.stride_tricks import sliding_window_view
+
+    g0 = np.asarray(im.convert("L"), dtype=np.float32)
+    H, W = g0.shape
+    best = (-1.0, None)
+    for scale in (0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.4, 1.6):
+        tw, th = int(POPUP_W * scale), int(POPUP_H * scale)
+        if tw + 8 > W or th + 8 > H:
+            continue
+        k = max(1, tw // 114)          # 降采样，让模板宽≈114，滑窗才不爆内存
+        g = g0[::k, ::k]
+        t = np.asarray(Image.fromarray(_popup_ref_resized(tw, th)).resize((tw // k, th // k)), dtype=np.float32)
+        tv = t.ravel()
+        tv = (tv - tv.mean()) / (tv.std() + 1e-6)
+        win_h, win_w = th // k, tw // k
+        if win_h >= g.shape[0] or win_w >= g.shape[1]:
+            continue
+        wins = sliding_window_view(g, (win_h, win_w))
+        wins = wins[::2, ::2].reshape(-1, win_h * win_w)
+        wm = wins.mean(axis=1, keepdims=True)
+        ws = wins.std(axis=1, keepdims=True) + 1e-6
+        sc = ((wins - wm) / ws @ tv) / (win_h * win_w)
+        idx = int(sc.argmax())
+        ny = (g.shape[0] - win_h) // 2 + 1
+        by, bx = divmod(idx, (g.shape[1] - win_w) // 2 + 1)
+        py, px = by * 2 * k, bx * 2 * k
+        refined = _masked_score_at(g0, px, py, scale)
+        if refined > best[0]:
+            best = (refined, (px, py, scale))
+    return best
+
+
+def popup_score(im: Image.Image) -> float:
+    """兼容旧调用：定位弹窗并返回结构相似度。"""
+    return locate_popup(im)[0]
+
+
+def lv5_tab_present(im: Image.Image) -> bool:
+    """5级红包 tab 是橙色：在弹窗里 (644,357) 附近找橙色像素（有定位就按定位坐标）。"""
+    if _popup_loc is not None:
+        px, py, s = _popup_loc
+        cx = int(round(px + (644 - POPUP_L) * s))
+        cy = int(round(py + (357 - POPUP_T) * s))
+    else:
+        cx = int(644 * im.width / BASE_W)
+        cy = int(357 * im.height / BASE_H)
+    crop = im.crop((max(0, cx - 30), max(0, cy - 18), min(im.width, cx + 30), min(im.height, cy + 18)))
+    a = np.asarray(crop).astype(int)
+    if a.size == 0:
+        return False
+    r, g, b = a[:, :, 0], a[:, :, 1], a[:, :, 2]
+    orange = (r > 150) & (g > 60) & (g < 170) & (b < 110)
+    return int(orange.sum()) > 60
+
+
+def screen_kind(im: Image.Image) -> tuple[str, float]:
+    """检测当前画面是不是「开启功勋红包」页面。
+
+    Flash 子窗口固定 1000x600，弹窗就在 (52,32,1.0)，直接比对即可；
+    尺寸不一致时才用多尺度滑窗定位。
+    """
+    global _popup_loc
+    W, H = im.size
+    if abs(W - BASE_W) <= 40 and abs(H - BASE_H) <= 40:
+        gray = np.asarray(im.convert("L"), dtype=np.float32)
+        score = _masked_score_at(gray, POPUP_L, POPUP_T, 1.0)
+        loc = (POPUP_L, POPUP_T, 1.0)
+    else:
+        score, loc = locate_popup(im)
+    if loc is not None:
+        _popup_loc = loc
+        orange = lv5_tab_present(im)
+        if score >= POPUP_SCORE_MIN and (score >= 0.55 or orange):
+            return "GONGXUN", score
+    _popup_loc = None
+    return "OTHER", score
+
+
+def grid_stats(win: WinInfo, im: Image.Image) -> tuple[int, bool]:
+    """奖励格占用数、是否已满(30格全占)。"""
+    occ = 0
+    for _r, _c, b in cell_boxes(win):
+        if not cell_is_empty(im.crop(b)):
+            occ += 1
+    return occ, occ >= GRID_COLS * GRID_ROWS
+
+
+def read_count_hint(im: Image.Image) -> int | None:
+    """尝试用 pytesseract 读「5级红包」数量（没有装就返回 None -> 用 --assume-empty）。"""
+    try:
+        import pytesseract  # type: ignore
+
+        # 5级数量框在大 tab 正下方，1000x600 Flash 下约 (534..624, 357..389)
+        x0 = int(534 * im.width / BASE_W); x1 = int(624 * im.width / BASE_W)
+        y0 = int(357 * im.height / BASE_H); y1 = int(389 * im.height / BASE_H)
+        s = pytesseract.image_to_string(im.crop((x0, y0, x1, y1)), config="--psm 7 digits").strip()
+        digits = "".join(ch for ch in s if ch.isdigit())
+        return int(digits) if digits else None
+    except Exception:
+        return None
+
+
+def _shot_diff(a: Image.Image, b: Image.Image) -> float:
+    """两张截图平均绝对差（缩小后算，够用）。"""
+    x = np.asarray(a.resize((200, 100)).convert("L"), dtype=np.float32)
+    y = np.asarray(b.resize((200, 100)).convert("L"), dtype=np.float32)
+    return float(np.abs(x - y).mean())
+
+
+def wait_settle(win: WinInfo, quiet_s: float = 1.5, timeout_s: float = 120.0,
+                stop_event=None) -> Image.Image:
+    """等「连续开启」跑完：画面连续 quiet_s 秒不再变化就算停了（满了/红包用完会自动停）。"""
+    t0 = time.time(); prev = grab(win); last = time.time()
+    while time.time() - t0 < timeout_s:
+        if stop_event is not None and stop_event.is_set():
+            return prev
+        time.sleep(0.5); cur = grab(win)
+        if _shot_diff(prev, cur) > 1.0:
+            prev = cur; last = time.time()
+        elif time.time() - last >= quiet_s:
+            return cur
+    return prev
+
+
+def continuous_checked(win: WinInfo, shot: Image.Image) -> bool:
+    """看「连续开启」复选框里有没有黑色的勾。"""
+    x, y = _sc(win, PT_CONTINUOUS_CHECK)
+    c = np.asarray(shot.crop((x - 10, y - 10, x + 10, y + 10)).convert("L"))
+    return int((c < 80).sum()) > 10
+
+
+def do_one_round(win: WinInfo, tpls, stop_event=None, allow_sell_unknown: bool = False) -> bool:
+    """开一次（连续开启自动连开、满了自动停）-> 分类 -> 只点 keep -> 全部出售。
+
+    ⚠️ 保守模式（默认）：只要有格子没被识别出来（unknown），就绝不点「全部出售」，
+    直接中止本轮并提示，防止把没识别到的极武器/强化石卖店。
+    只有 allow_sell_unknown=True 才会放行「全部出售」。
+    """
+    shot = grab(win)
+    if not continuous_checked(win, shot):
+        print("  continuous checkbox not checked -> click it")
+        click(win, PT_CONTINUOUS_CHECK, 0.25); shot = grab(win)
+    # 点开启：自动连续开，满了会自动停；等画面稳定后再挑物品
+    click(win, PT_OPEN, 0.25)
+    shot = wait_settle(win, stop_event=stop_event)
+
+    # 先分类：分别记录识别到的 keep 和 没识别出来的格子
+    pending = []   # (r,c,b,nm)
+    unknown = []   # (r,c)
+    for r, c, b in cell_boxes(win):
+        if stop_event is not None and stop_event.is_set():
+            return False
+        cell = shot.crop(b)
+        if cell_is_empty(cell):
+            continue
+        nm = match_keep(cell, tpls)
+        if nm:
+            pending.append((r, c, b, nm))
+        else:
+            unknown.append((r, c))
+
+    if unknown and not allow_sell_unknown:
+        print(f"!! 未识别 {len(unknown)} 个格子 {unknown} -> 不点「全部出售」，本轮中止（保守模式）")
+        print("   请先调好模板或人工确认后再继续；未识别格子原样留在奖励格的，没有动它。")
+        return False
+
+    # 逐个点击要留的物品
+    for r, c, b, nm in pending:
+        cx, cy = (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
+        print(f"  KEEP {nm} at cell {r},{c}")
+        click_abs(win, cx, cy, 0.35)   # 后台 PostMessage 点击（不抢焦点）
+        shot = grab(win)   # 重新截图，因为格子状态会变
+
+    # 只有确认没有未知物品，才点「全部出售」
+    click(win, PT_SELL_ALL, 0.3)
+    time.sleep(0.3)
+    press_enter(0.3, win.hwnd)  # 如有确认框 -> Enter
+    time.sleep(0.3)
+    return True
+
+
+def do_buy(win: WinInfo, buy_count: int = 99) -> None:
+    """点 现有功勋 -> 快速购买 -> 5级 -> 数量(默认99) -> 购买。"""
+    print("  no 5-level packet -> open quick buy -> count", buy_count)
+    click(win, PT_MERIT, 0.4)
+    time.sleep(0.8)
+    click(win, PT_QUICK_LEVEL5, 0.3)  # 选 5级
+    click(win, PT_QUICK_COUNT, 0.2)   # 数量输入框：Ctrl+A 清旧值 -> 输入 99（都用 PostMessage 后台）
+    user32.PostMessageW(win.hwnd, 0x0100, 0x11, 0)  # Ctrl down
+    post_key(win.hwnd, 0x41, 0.02)                  # A
+    user32.PostMessageW(win.hwnd, 0x0101, 0x11, 0)  # Ctrl up
+    for _ in range(2):
+        post_key(win.hwnd, 0x08, 0.02)              # Backspace 兜底
+    post_text(win.hwnd, str(buy_count))
+    click(win, PT_QUICK_BUY, 0.4)
+    time.sleep(0.8)
+    press_enter(0.4, win.hwnd)  # 可能有确认框
+    time.sleep(0.5)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--list-windows", action="store_true")
+    ap.add_argument("--window-title", default=None, help="窗口标题包含的字，例如 大号")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--run", action="store_true")
+    ap.add_argument("--rounds", type=int, default=1, help="最多开多少轮")
+    ap.add_argument("--buy-count", type=int, default=99, help="没有5级红包时买几个（默认 99）")
+    ap.add_argument("--assume-empty", action="store_true", help="不依赖OCR，直接调用一次自动购买")
+    args = ap.parse_args()
+
+    if args.list_windows:
+        for w in enum_windows():
+            print(w.hwnd, repr(w.title), (w.left, w.top, w.right, w.bottom), w.w, w.h)
+        return 0
+
+    win = pick_window(args.window_title)
+    print("window:", win.hwnd, win.title, (win.left, win.top, win.right, win.bottom), win.w, win.h)
+
+    tpls = load_keep_templates()
+    print("keep templates:", tpls)
+
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    shot = grab(win)
+    shot.save(OUT_DIR / "bot_dryrun.png")
+    annotate(shot, win).save(OUT_DIR / "bot_dryrun_annotated.png")
+    print("saved bot_dryrun.png / bot_dryrun_annotated.png")
+    if not args.run:
+        # dry-run 时列一下每个格子的 empty/match，方便调
+        for r, c, b in cell_boxes(win):
+            cell = shot.crop(b)
+            print(r, c, "EMPTY" if cell_is_empty(cell) else f"CELL match={match_keep(cell, tpls)}")
+        print("dry-run only. add --run to actually click.")
+        return 0
+
+    n = read_count_hint(shot)
+    print("read 5-level count:", n)
+    # 主流程 = 显式有限状态机（见 ddt_gongxun_state_machine.py）
+    from ddt_gongxun_state_machine import GongxunStateMachine
+    import threading
+    sm = GongxunStateMachine(win.hwnd, buy_count=args.buy_count, max_rounds=args.rounds,
+                             stop_event=threading.Event(), assume_empty_first=args.assume_empty)
+    sm.run()
+    print("state machine final:", sm.state.value, "rounds:", sm.rounds_done)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
