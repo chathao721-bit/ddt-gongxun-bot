@@ -949,7 +949,7 @@ def _norm_ocr(t: str) -> str:
 def _selected_level_in_title(im: Image.Image) -> int | None:
     """从预览标题区 OCR 出当前选中的等级（1/2/3/4/5），读不出返回 None。
 
-    标题是「N级功勋红包」，在预览图上方（1000x600 坐标系约 y 275-325，x 420-600）。
+    标题是「N级功勋红包」，在预览图上方；区域读不到时退回全屏文本匹配。
     """
     words = ocr_words(im)
     seg = []
@@ -957,6 +957,8 @@ def _selected_level_in_title(im: Image.Image) -> int | None:
         if 270 <= y <= 330 and 400 <= x <= 640:
             seg.append(t)
     text = _norm_ocr("".join(seg))
+    if not text:
+        text = _norm_ocr(ocr_text(im))
     for lv in (1, 2, 3, 4, 5):
         if f"{lv}级功勋红包" in text:
             return lv
@@ -1134,7 +1136,7 @@ def do_one_round(win: WinInfo, tpls, stop_event=None, allow_sell_unknown: bool =
 
 def quickbuy_page(im: Image.Image) -> bool:
     """判断当前是否在「快速购买」弹窗（有「您总共需要支付」这句就是）。"""
-    t = ocr_text(im)
+    t = _norm_ocr(ocr_text(im))
     return ("您总共需要支付" in t) or ("总共需要支付" in t)
 
 
