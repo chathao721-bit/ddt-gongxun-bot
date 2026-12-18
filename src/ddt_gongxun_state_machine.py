@@ -220,16 +220,16 @@ class GongxunStateMachine:
 
         - 按钮灰色 = 正在开启（OPENING）
         - 按钮回到橙色 = 开启结束（IDLE）→ 再等两帧稳定后去识别
-        - 格子持续为空 6s = 没红包 → 自动购买
+        - 格子持续为空 4s = 没红包 → 自动购买
         """
         t0 = time.time()
         empty_since = None
         idle_streak = 0
         self._emit("[FSM] 观察开启过程（开启按钮颜色=是否正在开启）...")
-        while time.time() - t0 < 150.0:
+        while time.time() - t0 < 90.0:
             if self.stop_event is not None and self.stop_event.is_set():
                 self._goto(State.STOPPED, "收到停止请求"); return
-            time.sleep(0.5)
+            time.sleep(0.35)
             try:
                 cur = bot.grab(self.win)
             except Exception:
@@ -241,10 +241,10 @@ class GongxunStateMachine:
             if occ == 0:
                 if empty_since is None:
                     empty_since = time.time()
-                elif time.time() - empty_since >= 6.0:
-                    self._emit("[FSM] 开启后格子持续为空 -> 判定没有5级红包，去自动购买")
+                elif time.time() - empty_since >= 4.0:
+                    self._emit("[FSM] 开启后格子持续为空 -> 判定没有1级红包，去自动购买")
                     self.shot = cur
-                    self._goto(State.BUY, "格子持续为空 6s -> 购买")
+                    self._goto(State.BUY, "格子持续为空 4s -> 购买")
                     return
             else:
                 empty_since = None
@@ -254,8 +254,8 @@ class GongxunStateMachine:
             else:
                 idle_streak = 0
 
-            # 满格 或 按钮连续两拍都是 IDLE（开启已结束）→ 稳定后识别
-            if full or idle_streak >= 2:
+            # 满格 或 按钮连续三拍都是 IDLE（开启已结束）→ 稳定后识别
+            if full or idle_streak >= 3:
                 self.shot = self._stable_shot()
                 occ2, full2 = bot.grid_stats(self.win, self.shot)
                 self._emit(f"[FSM] 开启结束: 占用 {occ2}/{bot.GRID_COLS*bot.GRID_ROWS} 已满={full2}")
@@ -264,7 +264,7 @@ class GongxunStateMachine:
                 else:
                     self._goto(State.BUY, "开启后仍为空 -> 无红包，自动购买")
                 return
-        self._emit("[FSM] 开启观察超时 150s")
+        self._emit("[FSM] 开启观察超时 90s")
         self.shot = bot.grab(self.win)
         self._goto(State.ERROR, "开启观察超时")
 
@@ -272,8 +272,8 @@ class GongxunStateMachine:
         """连续开完后，再抓两帧确认占用数稳定，避免最后几个格子还没刷出来就截了。"""
         prev = bot.grab(self.win)
         prev_occ = bot.grid_stats(self.win, prev)[0]
-        for _ in range(20):
-            time.sleep(0.4)
+        for _ in range(12):
+            time.sleep(0.3)
             cur = bot.grab(self.win)
             occ = bot.grid_stats(self.win, cur)[0]
             if occ == prev_occ and bot._shot_diff(prev, cur) < 0.8:
