@@ -1155,19 +1155,46 @@ def quickbuy_page(im: Image.Image) -> bool:
 
 
 def find_quickbuy_buy_button(im: Image.Image) -> tuple[int, int] | None:
-    """OCR 找「快速购买」弹窗里的「购买」按钮中心；找不到返回 None。"""
+    """OCR 找「快速购买」弹窗里的「购买」按钮中心；找不到返回 None。
+
+    注意页面上有「快速购买」tab（上面）和「购买」按钮（下面），都含“购/买”，
+    所以取所有候选里 y 最大的那个（按钮在下方）。
+    """
     words = ocr_words(im)
+    cands: list[tuple[int, tuple[int, int]]] = []
+    # 独立成词的「购买」
     for t, x, y, w, h in words:
         if t.strip() == "购买":
-            return (x + w // 2, y + h // 2)
-    # 兜底：「购」「买」两字分开时，取它们的中点
+            cands.append((y, (x + w // 2, y + h // 2)))
+    # 「购」「买」分成两个字时，配对取中点
     gou = [w for w in words if w[0].strip() == "购"]
     mai = [w for w in words if w[0].strip() == "买"]
-    if gou and mai:
-        x = (gou[0][1] + mai[0][1] + gou[0][3]) // 2
-        y = gou[0][2] + gou[0][4] // 2
-        return (x, y)
-    return None
+    for g in gou:
+        for m in mai:
+            if abs((g[1] + g[3] // 2) - (m[1] + m[3] // 2)) <= 60:
+                x = (min(g[1], m[1]) + max(g[1] + g[3], m[1] + m[3])) // 2
+                y = max(g[2], m[2])
+                cands.append((y, (x, y + 8)))
+    if not cands:
+        return None
+    cands.sort(key=lambda c: -c[0])
+    return cands[0][1]
+
+
+def send_text_dm_style(hwnd: int, text: str) -> None:
+    """大漠 SendString 风格：用 SendMessageTimeout 给窗口发 WM_KEYDOWN/WM_CHAR/WM_KEYUP。
+
+    有些 Flash 输入框对 PostMessage 没反应、对同步 SendMessage 有反应，先试这个。
+    """
+    SMTO_ABORTIFHUNG = 0x0002
+    for ch in text:
+        vk = ord(ch)
+        sc = (user32.MapVirtualKeyW(vk, 0) & 0xFF)
+        res = wt.DWORD(0)
+        user32.SendMessageTimeoutW(hwnd, 0x0100, vk, (sc << 16) | 1, SMTO_ABORTIFHUNG, 200, ctypes.byref(res))
+        user32.SendMessageTimeoutW(hwnd, 0x0102, vk, 1, SMTO_ABORTIFHUNG, 200, ctypes.byref(res))
+        user32.SendMessageTimeoutW(hwnd, 0x0101, vk, (sc << 16) | 0xC1, SMTO_ABORTIFHUNG, 200, ctypes.byref(res))
+        time.sleep(0.03)
 
 
 def type_text_foreground(hwnd: int, text: str) -> None:
@@ -1184,6 +1211,16 @@ def type_text_foreground(hwnd: int, text: str) -> None:
         user32.keybd_event(vk, 0, 0, 0)   # 按下
         user32.keybd_event(vk, 0, 2, 0)   # 抬起
         time.sleep(0.05)
+
+
+def quickbuy_qty_is_99(win: WinInfo, btn: tuple[int, int]) -> bool:
+    """把数量框放大 OCR，看是否已经是 99（用于验证输入是否成功）。"""
+    try:
+        im = grab(win)
+        crop = im.crop((btn[0] - 54, btn[1] - 96, btn[0] + 4, btn[1] - 60)).resize((232, 144))
+        return "99" in _norm_ocr(ocr_text(crop))
+    except Exception:
+        return False
 
 
 def do_buy(win: WinInfo, buy_count: int = 99) -> None:
@@ -1227,8 +1264,13 @@ def do_buy(win: WinInfo, buy_count: int = 99) -> None:
     cpt = (btn[0] - 26, btn[1] - 84)
     click_abs(win, cpt[0], cpt[1], 0.2)
     time.sleep(0.3)
-    # Flash 输入框不认 PostMessage 按键，短暂置前用真实键盘输入 99
-    type_text_foreground(win.hwnd, str(buy_count))
+    # 先用大漠 SendString 风格后台发文本；OCR 验证不是 99 再短暂置前真实键盘输入
+    send_text_dm_style(win.hwnd, str(buy_count))
+    time.sleep(0.6)
+    if not quickbuy_qty_is_99(win, btn):
+        print("  大漠式发送未生效，切换真实键盘输入")
+        type_text_foreground(win.hwnd, str(buy_count))
+        time.sleep(0.3)
     click_abs(win, btn[0], btn[1], 0.4)   # 点识别到的「购买」按钮
     time.sleep(0.8)
     press_enter(0.4, win.hwnd)  # 可能有确认框
