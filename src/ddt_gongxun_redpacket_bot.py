@@ -534,15 +534,10 @@ def load_keep_templates() -> list[str]:
     for p in files:
         _TPL_FP[p.stem] = _sample_fingerprint(p)
         _TPL_GRAY[p.stem] = np.asarray(Image.open(p).convert("L"), dtype=np.float32)
+        _TPL_FEAT[p.stem] = _build_feature_map(p)
     for p in files:
         base = p.stem.split("__")[0]
         _TPL_GROUPS.setdefault(base, []).append(p.stem)
-    for base, fs in _TPL_GROUPS.items():
-        # 有游戏内真实截图(__real)优先用它做特征图，否则用商城图标
-        real = [f for f in fs if f.endswith("__real")]
-        chosen = real[0] if real else fs[0]
-        src = TPL_DIR / (chosen + ".png")
-        _TPL_FEAT[base] = _build_feature_map(src)
     return sorted(_TPL_GROUPS.keys())
 
 
@@ -707,12 +702,16 @@ def match_keep_scored(cell: Image.Image, tpls):
     top1 = top2 = -1.0
     name = None
     for base in tpls:
-        sc = _feature_score(rgb, _TPL_FEAT.get(base, []))
-        if sc > top1:
-            top2, top1 = top1, sc
+        best_sc = -1.0
+        for f in _TPL_GROUPS.get(base, [base]):
+            sc = _feature_score(rgb, _TPL_FEAT.get(f, []))
+            if sc > best_sc:
+                best_sc = sc
+        if best_sc > top1:
+            top2, top1 = top1, best_sc
             name = base
-        elif sc > top2:
-            top2 = sc
+        elif best_sc > top2:
+            top2 = best_sc
     return name, top1, top2
 
 
