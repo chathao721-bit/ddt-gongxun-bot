@@ -476,6 +476,7 @@ def press_esc(pause=0.3, hwnd: int | None = None):
 
 _TPL_FP: dict[str, tuple] = {}    # name -> (anchor_rgb, [(dx,dy,rgb), ...])
 _TPL_GRAY: dict[str, np.ndarray] = {}  # name -> 原始灰度 2D
+_TPL_GROUPS: dict[str, list[str]] = {}  # 逻辑物品名 -> [同物品的多个模板文件名]
 _MATCH_TOL = 60                   # 多点颜色每通道容差
 _MATCH_RATIO = 0.45               # 融合分阈值
 _MATCH_MARGIN = 0.03              # 第一名要比第二名高出这么多才认
@@ -511,15 +512,23 @@ def _sample_fingerprint(icon_path: Path) -> tuple:
 
 
 def load_keep_templates() -> list[str]:
-    """读 gongxun_templates/keep_*.png，生成多点颜色指纹 + 灰度模板。返回模板名列表。"""
+    """读 gongxun_templates/keep_*.png，生成多点颜色指纹 + 灰度模板。
+
+    同一个物品可有多个模板（如 `keep_ji_牛顿水果篮_7020.png` 商城图标、
+    `keep_ji_牛顿水果篮_7020__real.png` 游戏内截图），`__` 前缀部分是逻辑物品名。
+    返回逻辑物品名列表（去重）。
+    """
     _TPL_FP.clear()
     _TPL_GRAY.clear()
-    names: list[str] = []
-    for p in sorted(TPL_DIR.glob("keep_*.png")):
+    _TPL_GROUPS.clear()
+    files = sorted(TPL_DIR.glob("keep_*.png"))
+    for p in files:
         _TPL_FP[p.stem] = _sample_fingerprint(p)
         _TPL_GRAY[p.stem] = np.asarray(Image.open(p).convert("L"), dtype=np.float32)
-        names.append(p.stem)
-    return names
+    for p in files:
+        base = p.stem.split("__")[0]
+        _TPL_GROUPS.setdefault(base, []).append(p.stem)
+    return sorted(_TPL_GROUPS.keys())
 
 
 def _match_fp(cell_rgb: np.ndarray, fp: tuple) -> float:
@@ -603,23 +612,30 @@ def cell_is_empty(cell: Image.Image) -> bool:
 
 
 def match_keep_scored(cell: Image.Image, tpls):
-    """返回 (name 或 None, 最高分, 第二名分)。name 非 None 才表示确认识别。"""
+    """返回 (name 或 None, 最高分, 第二名分)。name 非 None 才表示确认识别。
+
+    同一物品有多个模板时（商城图标 + 游戏内截图），取该组内最高分。
+    """
     if not tpls:
         return None, -1.0, -1.0
     gray = np.asarray(cell.convert("L"), dtype=np.float32)
     rgb = np.asarray(cell.convert("RGB"), dtype=np.int32)
     top1 = top2 = -1.0
     name = None
-    for nm in tpls:
-        g = _gray_slide_score(gray, _TPL_GRAY.get(nm)) if nm in _TPL_GRAY else 0.0
-        fp = _TPL_FP.get(nm)
-        mp = _match_fp(rgb, fp) if fp else 0.0
-        sc = 0.6 * g + 0.4 * mp
-        if sc > top1:
-            top2, top1 = top1, sc
-            name = nm
-        elif sc > top2:
-            top2 = sc
+    for base in tpls:
+        best_sc = -1.0
+        for f in _TPL_GROUPS.get(base, [base]):
+            g = _gray_slide_score(gray, _TPL_GRAY.get(f)) if f in _TPL_GRAY else 0.0
+            fp = _TPL_FP.get(f)
+            mp = _match_fp(rgb, fp) if fp else 0.0
+            sc = 0.6 * g + 0.4 * mp
+            if sc > best_sc:
+                best_sc = sc
+        if best_sc > top1:
+            top2, top1 = top1, best_sc
+            name = base
+        elif best_sc > top2:
+            top2 = best_sc
     ok = (top1 >= _MATCH_RATIO) and (top1 - top2 >= _MATCH_MARGIN)
     return (name if ok else None, top1, top2)
 

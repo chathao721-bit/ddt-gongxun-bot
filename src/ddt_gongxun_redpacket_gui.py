@@ -76,8 +76,8 @@ class GongxunBotGUI:
         self._build_ui()
         self.root.after(100, self._poll)
         self.root.after(2000, self._preview_tick)
-        self._log("欢迎使用 5级功勋红包自动脚本。先「刷新窗口列表」→选窗口→「绑定所选窗口」→「手动唤醒窗口」，"
-                  "再点「开始」。", "INFO")
+        self._log("欢迎使用 5级功勋红包自动脚本。先「刷新窗口列表」→选 1000x600 子窗口→「绑定所选窗口」→「开始」。"
+                  "后台会自动保持游戏窗口激活（不抢前台焦点）。", "INFO")
         self._refresh_targets(silent=True)
 
     # ---------------- UI ----------------
@@ -101,8 +101,7 @@ class GongxunBotGUI:
         self.window_combo.bind("<<ComboboxSelected>>", self._on_combo_select)
         tk.Button(wrow, text="刷新窗口列表", command=self._refresh_targets, font=("Microsoft YaHei", 9)).pack(side="left", padx=3)
         tk.Button(wrow, text="绑定所选窗口", command=self._bind_selected, font=("Microsoft YaHei", 9)).pack(side="left", padx=3)
-        tk.Button(wrow, text="手动唤醒窗口", command=self._wake_bound, font=("Microsoft YaHei", 9)).pack(side="left", padx=3)
-        self.bound_var = tk.StringVar(value="已绑定: 未绑定（刷新列表 → 选一个 1000x600 的子窗口 → 绑定 → 唤醒）")
+        self.bound_var = tk.StringVar(value="已绑定: 未绑定（刷新列表 → 选 1000x600 子窗口 → 绑定，后台自动保持激活）")
         tk.Label(wf, textvariable=self.bound_var, font=("Microsoft YaHei", 9), anchor="w").pack(fill="x", pady=(4, 0))
 
         # ---- 实时画面 ----
@@ -253,17 +252,6 @@ class GongxunBotGUI:
         self._log(f'已绑定: 顶层={t["top_title"]} | {kind} {t["cls"]} hwnd={t["hwnd"]} {t["w"]}x{t["h"]}', "OK")
         self._update_preview(self.bound_hwnd)
 
-    def _wake_bound(self):
-        if not self.bound_hwnd:
-            self._log("还没绑定窗口：先刷新窗口列表→选窗口→绑定所选窗口", "WARN"); return
-        try:
-            wi = bot.wake_window(self.bound_hwnd, click_center=True)
-            self.win_var.set(f"窗口: 已绑定 hwnd={self.bound_hwnd} ({wi.w}x{wi.h})")
-            self._log(f"已手动唤醒窗口 hwnd={self.bound_hwnd}（恢复/置前，并点中心去掉「点击游戏画面 继续操作」）{wi.w}x{wi.h}", "OK")
-            self._update_preview(self.bound_hwnd)
-        except BaseException as e:
-            self._log("唤醒窗口失败: " + repr(e), "ERROR")
-
     # ---------------- 实时画面预览 ----------------
     def _on_combo_select(self, _event=None):
         i = self.window_combo.current()
@@ -331,7 +319,7 @@ class GongxunBotGUI:
         if self.worker and self.worker.is_alive():
             return
         if not self.bound_hwnd:
-            messagebox.showerror("未绑定窗口", "请先：刷新窗口列表 → 选中窗口 → 绑定所选窗口 → 手动唤醒窗口")
+            messagebox.showerror("未绑定窗口", "请先：刷新窗口列表 → 选中 1000x600 子窗口 → 绑定所选窗口")
             return
         try:
             buy = int(self.buy_var.get()); rounds = int(self.rounds_var.get())
