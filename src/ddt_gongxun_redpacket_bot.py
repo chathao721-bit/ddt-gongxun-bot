@@ -479,9 +479,9 @@ _TPL_GRAY: dict[str, np.ndarray] = {}  # name -> 原始灰度 2D（旧灰度，�
 _TPL_GROUPS: dict[str, list[str]] = {}  # 逻辑物品名 -> [同物品的多个模板文件名]
 _TPL_FEAT: dict[str, list] = {}   # 逻辑物品名 -> 特征图 [(fx,fy,(r,g,b)), ...]（fx/fy 为 0..1 相对坐标）
 _MATCH_TOL = 60                   # 多点颜色每通道容差
-_MATCH_RATIO = 0.65               # 特征点命中比例阈值（低于它一律不领）
-_MATCH_MARGIN = 0.10              # 第一名要比第二名高出这么多才认
-_MATCH_SUSPECT = 0.45             # 可疑区间下限：0.45~0.65 视为可疑，不领也不卖，中止
+_MATCH_RATIO = 0.65               # 确认识别阈值（仅用于日志标注「确认/可疑」）
+_MATCH_MARGIN = 0.10              # 确认识别时第一名要比第二名高出这么多
+_MATCH_SUSPECT = 0.50             # 领取下限：>=0.50 一律领取（含可疑），<0.50 才算垃圾
 
 
 def _sample_fingerprint(icon_path: Path) -> tuple:
@@ -685,10 +685,7 @@ def cell_is_empty(cell: Image.Image) -> bool:
 
 
 def match_keep_scored(cell: Image.Image, tpls):
-    """特征图匹配：每个物品用 30 个特征点比对，返回 (name 或 None, 最高分, 第二名分)。
-
-    要求：最高分 >= _MATCH_RATIO 且比第二名高 _MATCH_MARGIN。
-    """
+    """特征图匹配：返回 (最像的物品名, 最高分, 第二名分)。物品名只是“最像”，不代表确认。"""
     if not tpls:
         return None, -1.0, -1.0
     rgb = np.asarray(cell.convert("RGB"), dtype=np.int32)
@@ -701,16 +698,16 @@ def match_keep_scored(cell: Image.Image, tpls):
             name = base
         elif sc > top2:
             top2 = sc
-    ok = (top1 >= _MATCH_RATIO) and (top1 - top2 >= _MATCH_MARGIN)
-    return (name if ok else None, top1, top2)
+    return name, top1, top2
 
 
 def match_keep(cell: Image.Image, tpls, verbose: bool = True) -> str | None:
-    """特征融合识别：灰度形状相关(0.6) + 大漠多点颜色特征(0.4)，取分最高模板。"""
+    """确认识别：最高分 >= _MATCH_RATIO 且领先第二名 _MATCH_MARGIN 才返回物品名。"""
     nm, top1, top2 = match_keep_scored(cell, tpls)
+    ok = (nm is not None) and (top1 >= _MATCH_RATIO) and (top1 - top2 >= _MATCH_MARGIN)
     if verbose:
         print(f"    best fused score: {round(top1,3)} {nm} margin={round(top1-top2,3)}") if top1 > 0.2 else None
-    return nm
+    return nm if ok else None
 
 
 def annotate(im: Image.Image, win: WinInfo) -> Image.Image:

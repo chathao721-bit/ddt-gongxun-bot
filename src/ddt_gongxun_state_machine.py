@@ -262,46 +262,33 @@ class GongxunStateMachine:
         return prev
 
     def _s_ANALYZE(self):
-        """检测 3 前置：识别可留物 / 可疑物 / 垃圾。
-
-        三档：
-          keep    best >= _MATCH_RATIO      → 收取
-          suspect _MATCH_SUSPECT <= best < _MATCH_RATIO → 像可留物但不确定，绝不卖，中止
-          junk    best < _MATCH_SUSPECT     → 垃圾（只在「出售未识别垃圾」开启时卖）
-        """
+        """识别：>= 领取下限(0.50) 的格子全部领取（含可疑），<0.50 才当垃圾出售，不中断。"""
         self.win = bot.background_prepare(self.hwnd)
         self.shot = bot.grab(self.win)
-        pending, suspect, junk = [], [], []
+        pending, junk = [], []
         for r, c, b in bot.cell_boxes(self.win):
             cell = self.shot.crop(b)
             if bot.cell_is_empty(cell):
                 continue
             nm, best, _second = bot.match_keep_scored(cell, self.tpls)
-            if nm:
+            if nm and best >= bot._MATCH_SUSPECT:
                 pending.append((r, c, b, nm))
-            elif best >= bot._MATCH_SUSPECT:
-                suspect.append((r, c))
             else:
                 junk.append((r, c))
 
         self.pending = pending
-        self.unknown_cells = suspect + junk
-        self._emit(f"[FSM] 识别: 可留 {len(pending)} 个, 可疑(不卖) {len(suspect)} {suspect}, 垃圾 {len(junk)} {junk}")
+        self.unknown_cells = junk
+        self._emit(f"[FSM] 识别: 领取 {len(pending)} 个（含可疑）, 垃圾 {len(junk)} {junk}")
 
-        # 可疑物无论开没开「出售垃圾」都绝不卖，防止误卖极武器/强化石
-        if suspect:
-            self._goto(State.ABORT_UNKNOWN, f"有 {len(suspect)} 个像可留物但没确认的格子，停止避免误卖")
-            return
-        if junk and not self.sell_unknown:
-            self._goto(State.ABORT_UNKNOWN, f"有 {len(junk)} 个垃圾未出售（未开启「出售未识别垃圾」）")
-            return
         if pending:
             self.buy_attempts = 0
             self._emit(f"[FSM] 将收取: {[p[3] for p in pending]}")
             self._goto(State.CLICK_KEEP, f"待收 {len(pending)} 个")
+        elif junk:
+            self._emit("[FSM] 没有可领物，剩余按垃圾出售")
+            self._goto(State.SELL, "全是垃圾")
         else:
-            self._emit("[FSM] 没有可留物，奖励格内全部按垃圾出售")
-            self._goto(State.SELL, "全部是垃圾")
+            self._goto(State.SCREEN, "奖励格为空")
 
     def _s_CLICK_KEEP(self):
         """检测 3：收取要留的物品，并复核该格已清空。"""

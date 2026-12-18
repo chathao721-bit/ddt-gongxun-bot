@@ -132,8 +132,8 @@ class GongxunBotGUI:
                        variable=self.assume_var, font=("Microsoft YaHei", 9)).grid(row=0, column=4, sticky="w")
 
         row2 = tk.Frame(setf); row2.pack(fill="x", pady=(4, 0))
-        self.sell_unknown_var = tk.BooleanVar(value=False)
-        tk.Checkbutton(row2, text="出售未识别的垃圾物品（默认关=保守，遇到未识别就中止不卖，防止误卖极武器/强化石）",
+        self.sell_unknown_var = tk.BooleanVar(value=True)
+        tk.Checkbutton(row2, text="自动出售垃圾（识别分低于 0.50 的物品；可疑/可留一律领取，不中断）",
                        variable=self.sell_unknown_var, font=("Microsoft YaHei", 9)).pack(side="left")
 
         # ---- 控制按钮 ----
