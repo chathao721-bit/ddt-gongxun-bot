@@ -32,6 +32,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -425,8 +426,9 @@ def _sc(win: WinInfo, pt):
     若已经用 locate_popup 定位到「开启功勋红包」弹窗，就按弹窗位置映射；
     否则退回按窗口尺寸等比例缩放。
     """
-    if _popup_loc is not None:
-        px, py, s = _popup_loc
+    loc = _get_popup_loc()
+    if loc is not None:
+        px, py, s = loc
         return int(round(px + (pt[0] - POPUP_L) * s)), int(round(py + (pt[1] - POPUP_T) * s))
     return int(round(pt[0] * win.w / BASE_W)), int(round(pt[1] * win.h / BASE_H))
 
@@ -773,6 +775,22 @@ POPUP_SCORE_MIN = 0.35             # popup 结构相似度阈值
 
 _popup_loc: tuple | None = None    # 最近一次定位: (px, py, scale)（弹窗左上角 + 缩放比）
 
+# 多开：每个线程独立的弹窗定位，避免多实例互相覆盖
+_tl = threading.local()
+
+
+def _get_popup_loc() -> tuple | None:
+    return getattr(_tl, "popup_loc", None)
+
+
+def _set_popup_loc(v: tuple | None) -> None:
+    _tl.popup_loc = v
+
+
+def _ocr_tmp_path() -> Path:
+    """每个线程独立的 OCR 临时文件，多开时不会互相覆盖。"""
+    return OUT_DIR / f"ocr_tmp_{threading.get_ident()}.png"
+
 _ref_cache: dict[tuple[int, int], np.ndarray] = {}
 
 
@@ -843,8 +861,9 @@ def popup_score(im: Image.Image) -> float:
 
 def lv5_tab_present(im: Image.Image) -> bool:
     """5级红包 tab 是橙色：在弹窗里 (644,357) 附近找橙色像素（有定位就按定位坐标）。"""
-    if _popup_loc is not None:
-        px, py, s = _popup_loc
+    loc = _get_popup_loc()
+    if loc is not None:
+        px, py, s = loc
         cx = int(round(px + (644 - POPUP_L) * s))
         cy = int(round(py + (357 - POPUP_T) * s))
     else:
@@ -863,7 +882,7 @@ def ocr_text(im: Image.Image) -> str:
     """用 Windows 自带 OCR 识别画面里的文字（更准确地判断在哪个页面）。"""
     try:
         OUT_DIR.mkdir(parents=True, exist_ok=True)
-        p = OUT_DIR / "ocr_tmp.png"
+        p = _ocr_tmp_path()
         im.save(p)
         r = subprocess.run(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(OCR_PS1), str(p)],
@@ -880,7 +899,7 @@ def ocr_words(im: Image.Image) -> list[tuple[str, int, int, int, int]]:
     """OCR 返回 [(文字, x, y, w, h), ...]（带每个词的位置框）。"""
     try:
         OUT_DIR.mkdir(parents=True, exist_ok=True)
-        p = OUT_DIR / "ocr_tmp.png"
+        p = _ocr_tmp_path()
         im.save(p)
         r = subprocess.run(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(OCR_WORDS_PS1), str(p)],
@@ -991,7 +1010,6 @@ def screen_kind(im: Image.Image) -> tuple[str, float]:
     1. 结构比对（Flash 1000x600 固定位置 / 其他尺寸滑窗定位）；
     2. 结构分不够时用 Windows OCR 按字识别兜底，更准确。
     """
-    global _popup_loc
     W, H = im.size
     if abs(W - BASE_W) <= 40 and abs(H - BASE_H) <= 40:
         gray = np.asarray(im.convert("L"), dtype=np.float32)
@@ -1000,18 +1018,19 @@ def screen_kind(im: Image.Image) -> tuple[str, float]:
     else:
         score, loc = locate_popup(im)
     if loc is not None:
-        _popup_loc = loc
+        _set_popup_loc(loc)
         orange = lv5_tab_present(im)
         if score >= POPUP_SCORE_MIN and (score >= 0.55 or orange):
             return "GONGXUN", score
     # OCR 按字兜底
     text = ocr_text(im)
     if text and any(k in text for k in _GX_TEXT_KEYS):
-        _popup_loc = (POPUP_L, POPUP_T, 1.0) if (abs(W - BASE_W) <= 40 and abs(H - BASE_H) <= 40) else _popup_loc
-        if _popup_loc is None:
-            _popup_loc, _ = locate_popup(im)
+        loc2 = (POPUP_L, POPUP_T, 1.0) if (abs(W - BASE_W) <= 40 and abs(H - BASE_H) <= 40) else _get_popup_loc()
+        if loc2 is None:
+            _, loc2 = locate_popup(im)
+        _set_popup_loc(loc2)
         return "GONGXUN", max(score, 0.5)
-    _popup_loc = None
+    _set_popup_loc(None)
     return "OTHER", score
 
 
