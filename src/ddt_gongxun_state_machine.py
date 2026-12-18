@@ -277,7 +277,7 @@ class GongxunStateMachine:
         return prev
 
     def _s_ANALYZE(self):
-        """识别：>= 领取下限(0.50) 的格子全部领取（含可疑），<0.50 才当垃圾出售，不中断。"""
+        """识别：只领取图样确认的可留物（分数≥0.65 且领先≥0.10），其余全部按垃圾出售，不中断。"""
         self.win = bot.background_prepare(self.hwnd)
         self.shot = bot.grab(self.win)
         pending, junk = [], []
@@ -285,22 +285,22 @@ class GongxunStateMachine:
             cell = self.shot.crop(b)
             if bot.cell_is_empty(cell):
                 continue
-            nm, best, _second = bot.match_keep_scored(cell, self.tpls)
-            if nm and best >= bot._MATCH_SUSPECT:
+            nm = bot.match_keep(cell, self.tpls)   # 只认确认的
+            if nm:
                 pending.append((r, c, b, nm))
             else:
                 junk.append((r, c))
 
         self.pending = pending
         self.unknown_cells = junk
-        self._emit(f"[FSM] 识别: 领取 {len(pending)} 个（含可疑）, 垃圾 {len(junk)} {junk}")
+        self._emit(f"[FSM] 识别: 确认可留 {len(pending)} 个, 垃圾 {len(junk)} {junk}")
 
         if pending:
             self.buy_attempts = 0
             self._emit(f"[FSM] 将收取: {[p[3] for p in pending]}")
             self._goto(State.CLICK_KEEP, f"待收 {len(pending)} 个")
         elif junk:
-            self._emit("[FSM] 没有可领物，剩余按垃圾出售")
+            self._emit("[FSM] 没有确认的可留物，剩余按垃圾出售")
             self._goto(State.SELL, "全是垃圾")
         else:
             self._goto(State.SCREEN, "奖励格为空")
