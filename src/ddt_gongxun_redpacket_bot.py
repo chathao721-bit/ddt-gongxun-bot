@@ -1314,10 +1314,18 @@ def do_buy(win: WinInfo, buy_count: int = 99) -> None:
     cpt = (btn[0] - 26, btn[1] - 84)
     click_abs(win, cpt[0], cpt[1], 0.2)
     time.sleep(0.3)
-    # 全后台输入 99：剪贴板 Ctrl+A/Ctrl+V；不生效再补 SendMessageTimeout 后台发送，绝不抢前台
-    input_99_background(win.hwnd)
-    time.sleep(0.4)
-    send_text_dm_style(win.hwnd, str(buy_count))
+    # 优先用 OP 插件后台绑定+后台粘贴/发送文本；失败再回退原生剪贴板 Ctrl+V / SendMessage
+    try:
+        import op_backend
+        op_backend.bind_background(win.hwnd)
+        op_backend.send_paste_background(win.hwnd, str(buy_count))
+        time.sleep(0.3)
+        op_backend.send_string_background(win.hwnd, str(buy_count))
+    except Exception as e:
+        print("  OP 后台输入失败，回退原生方案:", repr(e))
+        input_99_background(win.hwnd)
+        time.sleep(0.4)
+        send_text_dm_style(win.hwnd, str(buy_count))
     time.sleep(0.4)
     click_abs(win, btn[0], btn[1], 0.4)   # 点识别到的「购买」按钮
     time.sleep(0.8)

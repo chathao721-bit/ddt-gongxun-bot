@@ -1,4 +1,5 @@
-﻿pillow
+pillow
 numpy
+op-plugins
 # optional (只用来自动读 5级红包数量; 不装可用 --assume-empty):
 # pytesseract
