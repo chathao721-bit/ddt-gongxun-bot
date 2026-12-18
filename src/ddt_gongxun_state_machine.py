@@ -252,26 +252,38 @@ class GongxunStateMachine:
         return prev
 
     def _s_ANALYZE(self):
-        """检测 3 前置：识别可留物与垃圾。识别画面前也先唤醒，保证拿到的是游戏画面。"""
+        """检测 3 前置：识别可留物 / 可疑物 / 垃圾。
+
+        三档：
+          keep    best >= _MATCH_RATIO      → 收取
+          suspect _MATCH_SUSPECT <= best < _MATCH_RATIO → 像可留物但不确定，绝不卖，中止
+          junk    best < _MATCH_SUSPECT     → 垃圾（只在「出售未识别垃圾」开启时卖）
+        """
         self.win = bot.background_prepare(self.hwnd)
         self.shot = bot.grab(self.win)
-        pending, unknown = [], []
+        pending, suspect, junk = [], [], []
         for r, c, b in bot.cell_boxes(self.win):
             cell = self.shot.crop(b)
             if bot.cell_is_empty(cell):
                 continue
-            nm = bot.match_keep(cell, self.tpls)
+            nm, best, _second = bot.match_keep_scored(cell, self.tpls)
             if nm:
                 pending.append((r, c, b, nm))
+            elif best >= bot._MATCH_SUSPECT:
+                suspect.append((r, c))
             else:
-                unknown.append((r, c))
+                junk.append((r, c))
 
         self.pending = pending
-        self.unknown_cells = unknown
-        self._emit(f"[FSM] 识别: 可留 {len(pending)} 个, 垃圾/未识别 {len(unknown)} 个 {unknown}")
+        self.unknown_cells = suspect + junk
+        self._emit(f"[FSM] 识别: 可留 {len(pending)} 个, 可疑(不卖) {len(suspect)} {suspect}, 垃圾 {len(junk)} {junk}")
 
-        if unknown and not self.sell_unknown:
-            self._goto(State.ABORT_UNKNOWN, f"有 {len(unknown)} 个未识别物品且未开启「出售垃圾」")
+        # 可疑物无论开没开「出售垃圾」都绝不卖，防止误卖极武器/强化石
+        if suspect:
+            self._goto(State.ABORT_UNKNOWN, f"有 {len(suspect)} 个像可留物但没确认的格子，停止避免误卖")
+            return
+        if junk and not self.sell_unknown:
+            self._goto(State.ABORT_UNKNOWN, f"有 {len(junk)} 个垃圾未出售（未开启「出售未识别垃圾」）")
             return
         if pending:
             self.buy_attempts = 0

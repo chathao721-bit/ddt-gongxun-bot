@@ -475,6 +475,7 @@ _TPL_GRAY: dict[str, np.ndarray] = {}  # name -> 原始灰度 2D
 _MATCH_TOL = 60                   # 多点颜色每通道容差
 _MATCH_RATIO = 0.45               # 融合分阈值
 _MATCH_MARGIN = 0.03              # 第一名要比第二名高出这么多才认
+_MATCH_SUSPECT = 0.25             # 低于阈值但明显像 keep 的格子 → 可疑，绝不卖
 
 
 def _sample_fingerprint(icon_path: Path) -> tuple:
@@ -597,13 +598,10 @@ def cell_is_empty(cell: Image.Image) -> bool:
     return a.std() < 45 or a.mean() > 220
 
 
-def match_keep(cell: Image.Image, tpls, verbose: bool = True) -> str | None:
-    """特征融合识别：灰度形状相关(0.6) + 大漠多点颜色特征(0.4)，取分最高模板。
-
-    要求：最高分 >= _MATCH_RATIO，且比第二名高出 _MATCH_MARGIN，否则返回 None（保守）。
-    """
+def match_keep_scored(cell: Image.Image, tpls):
+    """返回 (name 或 None, 最高分, 第二名分)。name 非 None 才表示确认识别。"""
     if not tpls:
-        return None
+        return None, -1.0, -1.0
     gray = np.asarray(cell.convert("L"), dtype=np.float32)
     rgb = np.asarray(cell.convert("RGB"), dtype=np.int32)
     top1 = top2 = -1.0
@@ -619,9 +617,15 @@ def match_keep(cell: Image.Image, tpls, verbose: bool = True) -> str | None:
         elif sc > top2:
             top2 = sc
     ok = (top1 >= _MATCH_RATIO) and (top1 - top2 >= _MATCH_MARGIN)
+    return (name if ok else None, top1, top2)
+
+
+def match_keep(cell: Image.Image, tpls, verbose: bool = True) -> str | None:
+    """特征融合识别：灰度形状相关(0.6) + 大漠多点颜色特征(0.4)，取分最高模板。"""
+    nm, top1, top2 = match_keep_scored(cell, tpls)
     if verbose:
-        print(f"    best fused score: {round(top1,3)} {name} margin={round(top1-top2,3)}") if top1 > 0.2 else None
-    return name if ok else None
+        print(f"    best fused score: {round(top1,3)} {nm} margin={round(top1-top2,3)}") if top1 > 0.2 else None
+    return nm
 
 
 def annotate(im: Image.Image, win: WinInfo) -> Image.Image:
