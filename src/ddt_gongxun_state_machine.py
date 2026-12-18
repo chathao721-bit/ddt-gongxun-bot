@@ -212,11 +212,25 @@ class GongxunStateMachine:
             bot.click_abs(self.win, pt[0], pt[1], 0.3)
             time.sleep(0.7)
             self.shot = bot.grab(self.win)
+            # 点着点着可能已经进入/弹出快速购买界面，此时直接去买，不要卡在选级
+            if bot.quickbuy_page(self.shot):
+                self._emit("[FSM] 已进入快速购买界面，直接进入购买流程")
+                self._goto(State.BUY, "快速购买页覆盖了功勋红包页")
+                return
             lv = bot._selected_level_in_title(self.shot)
             if lv == 1:
                 ok = True
                 break
         if not ok:
+            # 最后再确认一次是不是被购买界面挡住了
+            try:
+                self.shot = bot.grab(self.win)
+                if bot.quickbuy_page(self.shot):
+                    self._emit("[FSM] 已进入快速购买界面（选级时被遮挡），转入购买")
+                    self._goto(State.BUY, "快速购买页")
+                    return
+            except Exception:
+                pass
             self._emit("[FSM] OCR 未确认选中 1级功勋红包，停止避免误开其他等级")
             self._goto(State.ERROR, "1级tab未确认选中")
             return
