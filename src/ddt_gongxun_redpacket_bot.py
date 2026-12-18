@@ -922,6 +922,15 @@ def level5_tab_selected(im: Image.Image, pt: tuple[int, int]) -> bool:
     return int(orange.sum()) > 500
 
 
+def level5_selected_by_ocr(im: Image.Image) -> bool:
+    """按文字判断当前是否选中/打开的是 5级功勋红包：
+    OCR 到「5级功勋红包」且没有「3级功勋红包」才算选中。"""
+    t = ocr_text(im)
+    has5 = ("5级功勋红包" in t) or ("5 级 功 勋 红 包" in t)
+    has3 = ("3级功勋红包" in t) or ("3 级 功 勋 红 包" in t)
+    return has5 and not has3
+
+
 # 功勋红包页面 / 快速购买页面 的关键字（OCR 命中即认为在该页）
 _GX_TEXT_KEYS = ("开启功勋红包", "快速购买", "现有功勋", "功勋红包")
 

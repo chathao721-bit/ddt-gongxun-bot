@@ -194,17 +194,16 @@ class GongxunStateMachine:
         # 必须先选中 5级功勋红包，再点开启，绝不允许点到 3级
         pt = bot.find_level5_tab(self.shot, self.win)
         self._emit(f"[FSM] 选择 5级功勋红包 tab @ {pt}")
-        bot.click_abs(self.win, pt[0], pt[1], 0.3)
         ok = False
         for _ in range(3):
-            time.sleep(0.5)
+            bot.click_abs(self.win, pt[0], pt[1], 0.3)
+            time.sleep(0.7)
             self.shot = bot.grab(self.win)
-            if bot.level5_tab_selected(self.shot, pt):
+            if bot.level5_selected_by_ocr(self.shot):
                 ok = True
                 break
-            bot.click_abs(self.win, pt[0], pt[1], 0.3)
         if not ok:
-            self._emit("[FSM] 无法确认 5级 已选中（橙色高亮），停止避免误开 3级")
+            self._emit("[FSM] OCR 未确认选中 5级（仍见3级或未见5级），停止避免误开 3级")
             self._goto(State.ERROR, "5级tab未确认选中")
             return
         self._emit("[FSM] 已选中 5级功勋红包，点击「开启」")
