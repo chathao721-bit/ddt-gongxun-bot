@@ -1097,13 +1097,9 @@ def do_buy(win: WinInfo, buy_count: int = 99) -> None:
     click(win, PT_MERIT, 0.4)
     time.sleep(0.8)
     click(win, PT_QUICK_LEVEL5, 0.3)  # 选 5级
-    click(win, PT_QUICK_COUNT, 0.2)   # 数量输入框：Ctrl+A 清旧值 -> 输入 99（都用 PostMessage 后台）
-    user32.PostMessageW(win.hwnd, 0x0100, 0x11, 0)  # Ctrl down
-    post_key(win.hwnd, 0x41, 0.02)                  # A
-    user32.PostMessageW(win.hwnd, 0x0101, 0x11, 0)  # Ctrl up
-    for _ in range(2):
-        post_key(win.hwnd, 0x08, 0.02)              # Backspace 兜底
-    post_text(win.hwnd, str(buy_count))
+    click(win, PT_QUICK_COUNT, 0.2)   # 点数量输入框
+    time.sleep(0.3)
+    post_text(win.hwnd, str(buy_count))   # 直接输入 99（不 Ctrl+A）
     click(win, PT_QUICK_BUY, 0.4)
     time.sleep(0.8)
     press_enter(0.4, win.hwnd)  # 可能有确认框
