@@ -182,12 +182,15 @@ class GongxunStateMachine:
             return
         occ, full = bot.grid_stats(self.win, self.shot)
         btn = bot.opening_button_state(self.shot, self.win)
+        lv1 = bot.read_level1_count(self.shot)
         self.count = bot.read_count_hint(self.shot)
         if self.assume_empty_first:
             self.count = 0
             self.assume_empty_first = False
-        self._emit(f"[FSM] 奖励格占用 {occ}/{bot.GRID_COLS*bot.GRID_ROWS} 已满={full} 开启按钮={btn} 5级数量OCR={self.count}")
-        if btn == "OPENING":
+        self._emit(f"[FSM] 1级红包数量={lv1} 奖励格占用 {occ}/{bot.GRID_COLS*bot.GRID_ROWS} 已满={full} 开启按钮={btn}")
+        if lv1 is not None and lv1 <= 0:
+            self._goto(State.BUY, "1级红包数量为 0 -> 购买")
+        elif btn == "OPENING":
             self._goto(State.WAIT_OPENING, "开启按钮还是灰色=正在开启，等待结束再识别")
         elif occ > 0:
             self._goto(State.ANALYZE, "奖励格有物品 -> 识别收取/出售")
@@ -200,6 +203,11 @@ class GongxunStateMachine:
         if bot.quickbuy_page(self.shot):
             self._emit("[FSM] 当前在快速购买页面，直接进入购买流程")
             self._goto(State.BUY, "已在快速购买页")
+            return
+        lv1 = bot.read_level1_count(self.shot)
+        if lv1 is not None and lv1 <= 0:
+            self._emit("[FSM] 1级红包数量为 0，直接购买")
+            self._goto(State.BUY, "1级红包为0")
             return
         if not bot.continuous_checked(self.win, self.shot):
             self._emit("[FSM] 连续开启没有勾 -> 点勾")

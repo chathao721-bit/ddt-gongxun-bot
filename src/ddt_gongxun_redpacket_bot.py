@@ -1134,6 +1134,20 @@ def do_one_round(win: WinInfo, tpls, stop_event=None, allow_sell_unknown: bool =
     return True
 
 
+def read_level1_count(im: Image.Image) -> int | None:
+    """读「1级功勋红包」tab 下面的数量（比如 61 / 0）。读不出返回 None。
+
+    1级 tab 在 (392,361)，数量显示在 tab 正下方约 (383,384)，把该小块放大 OCR。
+    """
+    try:
+        crop = im.crop((358, 372, 408, 398)).resize((200, 104))
+        txt = _norm_ocr(ocr_text(crop))
+        digits = "".join(ch for ch in txt if ch.isdigit())
+        return int(digits) if digits else None
+    except Exception:
+        return None
+
+
 def quickbuy_page(im: Image.Image) -> bool:
     """判断当前是否在「快速购买」弹窗（有「您总共需要支付」这句就是）。"""
     t = _norm_ocr(ocr_text(im))
