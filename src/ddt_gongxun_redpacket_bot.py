@@ -1132,6 +1132,12 @@ def do_one_round(win: WinInfo, tpls, stop_event=None, allow_sell_unknown: bool =
     return True
 
 
+def quickbuy_page(im: Image.Image) -> bool:
+    """判断当前是否在「快速购买」弹窗（有「您总共需要支付」这句就是）。"""
+    t = ocr_text(im)
+    return ("您总共需要支付" in t) or ("总共需要支付" in t)
+
+
 def find_quickbuy_buy_button(im: Image.Image) -> tuple[int, int] | None:
     """OCR 找「快速购买」弹窗里的「购买」按钮中心；找不到返回 None。"""
     words = ocr_words(im)
@@ -1155,8 +1161,14 @@ def do_buy(win: WinInfo, buy_count: int = 99) -> None:
     并且「购买」按钮的位置以 OCR 识别到的为准。
     """
     print("  no 1-level packet -> open quick buy -> count", buy_count)
-    click(win, PT_MERIT, 0.4)
-    time.sleep(0.8)
+    try:
+        im = grab(win)
+        already = quickbuy_page(im)
+    except Exception:
+        already = False
+    if not already:
+        click(win, PT_MERIT, 0.4)
+        time.sleep(0.8)
     btn = None
     for _ in range(3):
         try:
@@ -1166,8 +1178,9 @@ def do_buy(win: WinInfo, buy_count: int = 99) -> None:
         btn = find_quickbuy_buy_button(im)
         if btn:
             break
-        click(win, PT_MERIT, 0.3)
-        time.sleep(0.8)
+        if not already:
+            click(win, PT_MERIT, 0.3)
+            time.sleep(0.8)
     if not btn:
         print("  未识别到「购买」按钮（快速购买弹窗未打开），跳过本次购买")
         return

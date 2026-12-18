@@ -175,6 +175,11 @@ class GongxunStateMachine:
             return
         self.win = bot.background_prepare(self.hwnd)   # 识别画面前先后台唤醒+去遮罩
         self.shot = bot.grab(self.win)
+        # 进去就是「快速购买」弹窗的话，直接走购买，不要再去选 tab/点开启
+        if bot.quickbuy_page(self.shot):
+            self._emit("[FSM] 当前在快速购买页面，直接进入购买流程")
+            self._goto(State.BUY, "已在快速购买页")
+            return
         occ, full = bot.grid_stats(self.win, self.shot)
         btn = bot.opening_button_state(self.shot, self.win)
         self.count = bot.read_count_hint(self.shot)
@@ -192,6 +197,10 @@ class GongxunStateMachine:
     def _s_OPEN(self):
         self.win = bot.background_prepare(self.hwnd)
         self.shot = bot.grab(self.win)
+        if bot.quickbuy_page(self.shot):
+            self._emit("[FSM] 当前在快速购买页面，直接进入购买流程")
+            self._goto(State.BUY, "已在快速购买页")
+            return
         if not bot.continuous_checked(self.win, self.shot):
             self._emit("[FSM] 连续开启没有勾 -> 点勾")
             bot.click(self.win, bot.PT_CONTINUOUS_CHECK, 0.25)
