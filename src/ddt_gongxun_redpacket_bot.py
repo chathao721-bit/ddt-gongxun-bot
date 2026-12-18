@@ -1132,20 +1132,58 @@ def do_one_round(win: WinInfo, tpls, stop_event=None, allow_sell_unknown: bool =
     return True
 
 
+def find_quickbuy_buy_button(im: Image.Image) -> tuple[int, int] | None:
+    """OCR 找「快速购买」弹窗里的「购买」按钮中心；找不到返回 None。"""
+    words = ocr_words(im)
+    for t, x, y, w, h in words:
+        if t.strip() == "购买":
+            return (x + w // 2, y + h // 2)
+    # 兜底：「购」「买」两字分开时，取它们的中点
+    gou = [w for w in words if w[0].strip() == "购"]
+    mai = [w for w in words if w[0].strip() == "买"]
+    if gou and mai:
+        x = (gou[0][1] + mai[0][1] + gou[0][3]) // 2
+        y = gou[0][2] + gou[0][4] // 2
+        return (x, y)
+    return None
+
+
 def do_buy(win: WinInfo, buy_count: int = 99) -> None:
-    """点 现有功勋 -> 快速购买 -> 1级 -> 数量(默认99) -> 购买。"""
+    """点 现有功勋 -> 快速购买 -> 1级 -> 数量(默认99) -> 购买。
+
+    只有 OCR 识别到「购买」按钮后，才会选 1级、点数量框输入 99，
+    并且「购买」按钮的位置以 OCR 识别到的为准。
+    """
     print("  no 1-level packet -> open quick buy -> count", buy_count)
     click(win, PT_MERIT, 0.4)
     time.sleep(0.8)
+    btn = None
+    for _ in range(3):
+        try:
+            im = grab(win)
+        except Exception:
+            im = grab(background_prepare(win.hwnd))
+        btn = find_quickbuy_buy_button(im)
+        if btn:
+            break
+        click(win, PT_MERIT, 0.3)
+        time.sleep(0.8)
+    if not btn:
+        print("  未识别到「购买」按钮（快速购买弹窗未打开），跳过本次购买")
+        return
+    print(f"  OCR 识别到购买按钮 @ {btn}")
+    # 选 1级（OCR 找数字 1，找不到用基准坐标）
     try:
         pt_lv = find_quickbuy_level1(grab(win), win)
-        click_abs(win, pt_lv[0], pt_lv[1], 0.3)   # 选 1级
     except Exception:
-        click(win, PT_QUICK_LEVEL1, 0.3)
-    click(win, PT_QUICK_COUNT, 0.2)   # 点数量输入框
+        pt_lv = _sc(win, PT_QUICK_LEVEL1)
+    click_abs(win, pt_lv[0], pt_lv[1], 0.3)
+    # 数量框在购买按钮正上方偏左（实测相对偏移 -26,-84）
+    cpt = (btn[0] - 26, btn[1] - 84)
+    click_abs(win, cpt[0], cpt[1], 0.2)
     time.sleep(0.3)
     post_text(win.hwnd, str(buy_count))   # 直接输入 99（不 Ctrl+A）
-    click(win, PT_QUICK_BUY, 0.4)
+    click_abs(win, btn[0], btn[1], 0.4)   # 点识别到的「购买」按钮
     time.sleep(0.8)
     press_enter(0.4, win.hwnd)  # 可能有确认框
     time.sleep(0.5)
