@@ -214,13 +214,76 @@ def child_windows(top_hwnd: int) -> list[dict]:
     return arr
 
 
+def op_enum_bind_targets() -> list[dict]:
+    """用 OP 插件（op-plugins）枚举窗口：EnumWindow 顶级 + 按类名找 Flash 子窗口。
+
+    返回格式和原生 enum_bind_targets 一致；OP 不可用时返回空列表。
+    """
+    try:
+        from pyop import libop
+        op = libop()
+        op.SetShowErrorMsg(0)
+        tops = [int(x) for x in op.EnumWindow(0, "", "", 4).split(",") if x]
+    except Exception:
+        return []
+    out: list[dict] = []
+    for h in tops:
+        try:
+            title = op.GetWindowTitle(h) or ""
+            cls = op.GetWindowClass(h) or ""
+            r = op.GetWindowRect(h)
+            sz = op.GetClientSize(h)
+            left, top_, right, bottom = int(r[0]), int(r[1]), int(r[2]), int(r[3])
+            w, hgt = int(sz[0]), int(sz[1])
+        except Exception:
+            continue
+        if "功勋红包" in title:          # 排除脚本自己的 GUI
+            continue
+        if left < -30000 or top_ < -30000 or w < 20 or hgt < 20:
+            continue
+        fh = op.EnumWindow(h, "", "MacromediaFlashPlayerActiveX", 2)
+        if fh and fh.strip():
+            f = int(fh.split(",")[0])
+            try:
+                fr = op.GetWindowRect(f)
+                fs = op.GetClientSize(f)
+                fw, fhh = int(fs[0]), int(fs[1])
+                out.append({
+                    "top_hwnd": h, "top_title": title,
+                    "hwnd": f, "cls": "MacromediaFlashPlayerActiveX", "title": "",
+                    "left": int(fr[0]), "top": int(fr[1]), "right": int(fr[2]), "bottom": int(fr[3]),
+                    "w": fw, "h": fhh, "kind": "CHILD",
+                })
+                continue
+            except Exception:
+                pass
+        out.append({
+            "top_hwnd": h, "top_title": title,
+            "hwnd": h, "cls": cls or "TOP", "title": title,
+            "left": left, "top": top_, "right": right, "bottom": bottom,
+            "w": w, "h": hgt, "kind": "TOP",
+        })
+
+    def sort_key(t):
+        cls_order = _CLS_PRIORITY.get(t["cls"], 99) if t["kind"] == "CHILD" else 100
+        return (cls_order, -(t["w"] * t["h"]))
+
+    out.sort(key=sort_key)
+    return out
+
+
 def enum_bind_targets() -> list[dict]:
-    """列出所有可绑定候选（不用「弹弹堂」当检索词，避免漏掉改了标题的游戏窗口）：
+    """列出所有可绑定候选（优先用 OP 插件找窗口，失败退回原生 Win32）。
+
     - 遍历所有可见顶层窗口（排除本脚本、排除最小化/极小窗口）；
     - 每个窗口先列出可能的游戏子窗口（Flash/IE 渲染层，一般 1000x600）；
     - 最后补一条顶层窗口本身。
     排序：Flash > IE_Server > DocObject > Embedding > 顶层；同类型面积大的在前。
     """
+    out_op = op_enum_bind_targets()
+    if out_op:
+        return out_op
+
     out: list[dict] = []
     own = os.getpid()
     for w in enum_windows():
