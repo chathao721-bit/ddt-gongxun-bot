@@ -65,11 +65,10 @@ GRID_L, GRID_T, GRID_R, GRID_B = 82, 100, 311, 375
 GRID_COLS, GRID_ROWS = 5, 6
 
 # 「快速购买」小窗（点现有功勋后）
-# 2026-12-19 实测校准：5个等级图标 y≈245，1-5级 x=349/424/499/574/649；
-# 数量输入框 ≈(490,320)；「购买」按钮 ≈(500,415)
-PT_QUICK_BUY = (500, 415)     # 「购买」按钮中心
-PT_QUICK_COUNT = (490, 320)   # 数量输入框
-PT_QUICK_LEVEL5 = (649, 245)  # 快速购买里的 5级 红包图标中心
+# 2026-12-19 OCR+像素实测：5级=杰5(660,255)；数量框在 ◀▶ 之间 (474,332)；购买按钮 (500,416)
+PT_QUICK_BUY = (500, 416)     # 「购买」按钮中心
+PT_QUICK_COUNT = (474, 332)   # 数量输入框（◀▶ 中间）
+PT_QUICK_LEVEL5 = (660, 255)  # 快速购买里的 5级 红包图标中心
 
 
 # ---------------------------- Win32 helpers --------------------------------
@@ -450,8 +449,13 @@ def post_key(hwnd: int, vk: int, pause: float = 0.05):
 
 
 def post_text(hwnd: int, text: str, pause: float = 0.05):
+    """后台输入文本：每个字符发 WM_KEYDOWN + WM_CHAR + WM_KEYUP（Flash 输入框需要完整序列）。"""
     for ch in text:
-        user32.PostMessageW(hwnd, 0x0102, ord(ch), 0)  # WM_CHAR
+        vk = ord(ch)
+        sc = (user32.MapVirtualKeyW(vk, 0) & 0xFF)
+        user32.PostMessageW(hwnd, 0x0100, vk, (sc << 16) | 1)      # WM_KEYDOWN
+        user32.PostMessageW(hwnd, 0x0102, vk, 1)                  # WM_CHAR
+        user32.PostMessageW(hwnd, 0x0101, vk, (sc << 16) | 0xC1)  # WM_KEYUP
         time.sleep(pause)
 
 
