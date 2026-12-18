@@ -1156,6 +1156,22 @@ def find_quickbuy_buy_button(im: Image.Image) -> tuple[int, int] | None:
     return None
 
 
+def type_text_foreground(hwnd: int, text: str) -> None:
+    """真实键盘输入（keybd_event 走系统焦点）：Flash 输入框通常不认 PostMessage，
+    只能短暂把游戏窗口置前再敲键。仅用于购买数量这类必须真键盘的地方。"""
+    top = user32.GetAncestor(hwnd, 2) or hwnd
+    if user32.IsIconic(top):
+        user32.ShowWindow(top, 9)   # SW_RESTORE
+    user32.ShowWindow(top, 5)       # SW_SHOW
+    user32.SetForegroundWindow(top)
+    time.sleep(0.25)
+    for ch in text:
+        vk = ord(ch)
+        user32.keybd_event(vk, 0, 0, 0)   # 按下
+        user32.keybd_event(vk, 0, 2, 0)   # 抬起
+        time.sleep(0.05)
+
+
 def do_buy(win: WinInfo, buy_count: int = 99) -> None:
     """点 现有功勋 -> 快速购买 -> 1级 -> 数量(默认99) -> 购买。
 
@@ -1197,7 +1213,8 @@ def do_buy(win: WinInfo, buy_count: int = 99) -> None:
     cpt = (btn[0] - 26, btn[1] - 84)
     click_abs(win, cpt[0], cpt[1], 0.2)
     time.sleep(0.3)
-    post_text(win.hwnd, str(buy_count))   # 直接输入 99（不 Ctrl+A）
+    # Flash 输入框不认 PostMessage 按键，短暂置前用真实键盘输入 99
+    type_text_foreground(win.hwnd, str(buy_count))
     click_abs(win, btn[0], btn[1], 0.4)   # 点识别到的「购买」按钮
     time.sleep(0.8)
     press_enter(0.4, win.hwnd)  # 可能有确认框
