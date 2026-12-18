@@ -484,9 +484,9 @@ _TPL_GRAY: dict[str, np.ndarray] = {}  # name -> 原始灰度 2D（旧灰度，�
 _TPL_GROUPS: dict[str, list[str]] = {}  # 逻辑物品名 -> [同物品的多个模板文件名]
 _TPL_FEAT: dict[str, list] = {}   # 逻辑物品名 -> 特征图 [(fx,fy,(r,g,b)), ...]（fx/fy 为 0..1 相对坐标）
 _MATCH_TOL = 60                   # 多点颜色每通道容差
-_MATCH_RATIO = 0.65               # 确认识别阈值（仅用于日志标注「确认/可疑」）
+_MATCH_RATIO = 0.62               # 确认识别阈值（特征点命中比例）
 _MATCH_MARGIN = 0.10              # 确认识别时第一名要比第二名高出这么多
-_MATCH_SUSPECT = 0.50             # 领取下限：>=0.50 一律领取（含可疑），<0.50 才算垃圾
+_MATCH_SUSPECT = 0.45             # 旧可疑阈值（当前逻辑未使用）
 
 
 def _sample_fingerprint(icon_path: Path) -> tuple:
