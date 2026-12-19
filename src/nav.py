@@ -93,7 +93,7 @@ def go_home(win, max_steps: int = 8) -> bool:
         if pg == "TOWN":
             return True
         if pg == "OVERLAY":
-            bot.click_center_op(win.hwnd)
+            bot.activate_game(win.hwnd)
             time.sleep(0.6)
             continue
         # 位图找「返回/退出」按钮优先，OCR 兜底
@@ -175,7 +175,7 @@ def go_home(win, max_steps: int = 8) -> bool:
         if pg == "TOWN":
             return True
         if pg == "OVERLAY":
-            bot.click_center_op(win.hwnd)
+            bot.activate_game(win.hwnd)
             time.sleep(0.6)
             continue
         # 在游戏大厅/其他界面：点右下角「返回/退出」图标（文字上方 52px），再试 Esc
@@ -269,7 +269,7 @@ def nav_to_gongxun(win, buy: bool = True, max_steps: int = 30) -> bool:
         pg = vision.page_anchors(im)
 
         if pg == "OVERLAY":
-            bot.click_center_op(win.hwnd)
+            bot.activate_game(win.hwnd)
             time.sleep(0.6)
             continue
 

@@ -175,7 +175,7 @@ class GongxunStateMachine:
             if bot.has_overlay_text(self.shot):
                 self._emit("[FSM] 检测到「点击游戏画面 继续操作」，用 OP 后台点击激活")
                 try:
-                    bot.click_center_op(self.hwnd)
+                    bot.activate_game(self.hwnd)
                     time.sleep(0.6)
                     self.shot = bot.grab(self.win)
                 except Exception:
