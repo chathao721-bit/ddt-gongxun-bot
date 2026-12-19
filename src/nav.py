@@ -19,7 +19,9 @@ def _grab(win):
     return bot.grab(win)
 
 
-def _click_text(win, im, target: str, dy: int = 0) -> bool:
+def _click_text(win, im, target: str, dy: int = -52) -> bool:
+    """按 OCR 文字点目标。默认 dy=-52：底部导航按钮的图标在文字上方约 52px。
+    建筑类（公会俱乐部）图标在文字下方，传 dy=+40。"""
     c = vision.find_text_center(im, target)
     if not c:
         return False
@@ -36,33 +38,33 @@ def _activate(win):
 
 
 def _goto_backpack(win) -> bool:
-    """从大厅/商城回到背包并点道具。"""
+    """从小镇/游戏大厅回到背包，并点「道具」标签。"""
     for _ in range(6):
         im = _grab(win)
         pg = vision.page_anchors(im)
         if pg == "BACKPACK":
-            return _click_text(win, im, "道具", dy=8)
-        if _click_text(win, im, "背包", dy=8):
+            return _click_text(win, im, "道具", dy=-8)
+        if _click_text(win, im, "背包", dy=-52):
             continue
-        _click_text(win, im, "返回", dy=8)
+        _click_text(win, im, "返回", dy=-52) or _click_text(win, im, "退出", dy=-52)
         time.sleep(0.4)
     return False
 
 
 def _goto_guild_shop(win) -> bool:
-    """大厅 → 公会俱乐部 → 公会商店。"""
+    """小镇 → 公会俱乐部 → 公会商店。"""
     for _ in range(8):
         im = _grab(win)
         pg = vision.page_anchors(im)
         if pg == "GUILD_SHOP":
             return True
-        if pg in ("GUILD", "MAIN", "UNKNOWN"):
-            # 先找「公会」文字，没有就打开「更多」菜单再找
-            if _click_text(win, im, "公会俱乐部", dy=8) or _click_text(win, im, "公会", dy=8):
+        if pg in ("GUILD", "TOWN", "GAMEHALL", "UNKNOWN"):
+            # 公会俱乐部是小镇建筑：文字下方是建筑
+            if _click_text(win, im, "公会俱乐部", dy=40) or _click_text(win, im, "公会", dy=40):
                 continue
-            _click_text(win, im, "更多", dy=8)
+            _click_text(win, im, "更多", dy=-52)
             continue
-        _click_text(win, im, "返回", dy=8)
+        _click_text(win, im, "返回", dy=-52) or _click_text(win, im, "退出", dy=-52)
         time.sleep(0.4)
     return False
 
@@ -87,23 +89,25 @@ def nav_to_gongxun(win, buy: bool = True, max_steps: int = 30) -> bool:
             return True
 
         if pg == "BACKPACK":
-            # 点道具，再找一级功勋红包
-            _click_text(win, im, "道具", dy=8)
+            _click_text(win, im, "道具", dy=-8)
+            # 找一级功勋红包并点开
+            for key in ("一级功勋红包", "功勋红包", "功勋"):
+                c = vision.find_text_center(im, key)
+                if c:
+                    op_backend.click_background(win.hwnd, c[0], c[1] + 6)
+                    time.sleep(1.0)
+                    break
             continue
 
-        # 在大厅/商城/公会等：先试背包路线
-        if pg in ("MAIN", "GUILD", "GUILD_SHOP", "UNKNOWN"):
-            # 1) 开背包 → 道具 → 找红包
-            if _goto_backpack(win):
-                continue
-            # 2) 背包里没红包：去公会俱乐部→公会商店 购买一次
-            if buy and _goto_guild_shop(win):
-                bot.do_buy(win, 1)
-                time.sleep(1.0)
-                continue
-            # 没找到入口：点返回/更多兜底
-            _click_text(win, im, "返回", dy=8)
-            _click_text(win, im, "更多", dy=8)
+        # 小镇/游戏大厅/公会等
+        # 1) 开背包 → 道具 → 找红包
+        if _goto_backpack(win):
             continue
+        # 2) 没红包：公会俱乐部 → 公会商店 → 购买 1 个 1级功勋红包
+        if buy and _goto_guild_shop(win):
+            bot.do_buy(win, 1)
+            time.sleep(1.0)
+            continue
+        _click_text(win, im, "返回", dy=-52) or _click_text(win, im, "退出", dy=-52)
         time.sleep(0.6)
     return False

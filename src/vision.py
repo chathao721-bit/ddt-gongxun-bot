@@ -73,7 +73,7 @@ def find_text_center(im, target: str):
 
 # ---------------- 页面锚点（OCR 文字） ----------------
 def page_anchors(im) -> str:
-    """返回当前页面标识：OVERLAY / GONGXUN / BACKPACK / GUILD_SHOP / GUILD / MAIN"""
+    """返回当前页面标识：OVERLAY / GONGXUN / BACKPACK / GUILD_SHOP / GUILD / TOWN / GAMEHALL / UNKNOWN"""
     t = bot._norm_ocr(bot.ocr_text(im))
     if ("继续操作" in t) or ("点击游戏画面" in t):
         return "OVERLAY"
@@ -81,10 +81,13 @@ def page_anchors(im) -> str:
         return "GONGXUN"
     if "公会商店" in t:
         return "GUILD_SHOP"
-    if "公会俱乐部" in t or "公会" in t:
+    if "公会俱乐部" in t:
         return "GUILD"
     if "道具" in t and "背包" in t:
         return "BACKPACK"
-    if "游戏大厅" in t or "开始游戏" in t:
-        return "MAIN"
+    # 小镇场景（建筑文字：公会俱乐部/训练场/铁匠铺/购物中心/拍卖场/师徒圣殿/结婚礼堂）
+    if any(k in t for k in ("公会俱乐部", "训练场", "铁匠铺", "购物中心", "拍卖场", "师徒圣殿", "结婚礼堂", "游戏大厅")):
+        return "TOWN"
+    if "开始游戏" in t or "快速组队" in t:
+        return "GAMEHALL"
     return "UNKNOWN"
