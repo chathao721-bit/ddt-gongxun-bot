@@ -19,9 +19,14 @@ def _grab(win):
     return bot.grab(win)
 
 
-def _click_text(win, im, target: str, dy: int = -24) -> bool:
+# 识别区域：底部导航条 / 小镇建筑区，避免全图 OCR
+NAV_BOX = (0, 500, 1000, 600)
+TOWN_BOX = (0, 0, 1000, 420)
+
+
+def _click_text(win, im, target: str, dy: int = -24, box=NAV_BOX) -> bool:
     """按 OCR 文字点目标。默认 dy=-24：底部导航按钮的图标在文字上方约 24~52px 之间。"""
-    c = vision.find_text_center(im, target)
+    c = vision.find_text_center(im, target, box)
     if not c:
         return False
     op_backend.click_background(win.hwnd, c[0], c[1] + dy)
@@ -87,7 +92,7 @@ def _goto_guild_shop(win) -> bool:
         if pg == "GUILD_SHOP":
             return True
         if pg == "TOWN":
-            c = vision.find_text_center(im, "公会俱乐部")
+            c = vision.find_text_center(im, "公会俱乐部", TOWN_BOX)
             if c:
                 op_backend.click_background(win.hwnd, c[0], c[1] + 40)   # 建筑在文字下方
                 time.sleep(1.2)

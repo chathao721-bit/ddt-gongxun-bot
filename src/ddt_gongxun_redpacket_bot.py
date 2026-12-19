@@ -1017,12 +1017,12 @@ def lv5_tab_present(im: Image.Image) -> bool:
     return int(orange.sum()) > 60
 
 
-def ocr_text(im: Image.Image) -> str:
-    """用 Windows 自带 OCR 识别画面里的文字（更准确地判断在哪个页面）。"""
+def ocr_text(im: Image.Image, box: tuple | None = None) -> str:
+    """用 Windows 自带 OCR 识别画面里的文字。box=(x0,y0,x1,y1) 可限定识别区域。"""
     try:
         OUT_DIR.mkdir(parents=True, exist_ok=True)
         p = _ocr_tmp_path()
-        im.save(p)
+        (im.crop(box) if box else im).save(p)
         r = subprocess.run(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(OCR_PS1), str(p)],
             capture_output=True, timeout=25,
@@ -1034,22 +1034,23 @@ def ocr_text(im: Image.Image) -> str:
         return ""
 
 
-def ocr_words(im: Image.Image) -> list[tuple[str, int, int, int, int]]:
-    """OCR 返回 [(文字, x, y, w, h), ...]（带每个词的位置框）。"""
+def ocr_words(im: Image.Image, box: tuple | None = None) -> list[tuple[str, int, int, int, int]]:
+    """OCR 返回 [(文字, x, y, w, h), ...]。box 可限定区域；返回坐标仍为全图坐标。"""
     try:
         OUT_DIR.mkdir(parents=True, exist_ok=True)
         p = _ocr_tmp_path()
-        im.save(p)
+        (im.crop(box) if box else im).save(p)
         r = subprocess.run(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(OCR_WORDS_PS1), str(p)],
             capture_output=True, timeout=25,
             creationflags=0x08000000,
         )
+        ox, oy = (box[0], box[1]) if box else (0, 0)
         out = []
         for line in ((r.stdout or b"").decode("utf-8", "replace")).splitlines():
             parts = line.split("\t")
             if len(parts) == 5:
-                out.append((parts[0], int(float(parts[1])), int(float(parts[2])),
+                out.append((parts[0], ox + int(float(parts[1])), oy + int(float(parts[2])),
                             int(float(parts[3])), int(float(parts[4]))))
         return out
     except Exception:

@@ -37,15 +37,21 @@ def _pic_feats(name: str):
     return _PIC_FEATS[name]
 
 
-def find_icon(im, name: str, tol: int = 45, min_ratio: float = 0.6):
+def find_icon(im, name: str, tol: int = 45, min_ratio: float = 0.6, box=None):
     """几何投票找图：特征点颜色匹配 + 位置一致性投票，返回图标中心 (x,y) 或 None。
 
-    比 OP FindPic 可控（纯 numpy），UI 图标固定大小、缩放 1.0 时非常稳。
+    box=(x0,y0,x1,y1) 可限定搜索区域（提高效率与精准度）。
     """
     iw, ih, feats = _pic_feats(name)
     if not feats:
         return None
     a = np.asarray(im.convert("RGB"), dtype=np.int32)
+    if box is not None:
+        x0, y0, x1, y1 = box
+        a = a[y0:y1, x0:x1]
+        bx, by = x0, y0
+    else:
+        bx, by = 0, 0
     H, W = a.shape[:2]
     votes: dict[tuple, int] = {}
     for fx, fy, (r, g, b) in feats:
@@ -57,15 +63,12 @@ def find_icon(im, name: str, tol: int = 45, min_ratio: float = 0.6):
             votes[key] = votes.get(key, 0) + 1
     if not votes:
         return None
-    (bx, by), cnt = max(votes.items(), key=lambda kv: kv[1])
+    (gx, gy), cnt = max(votes.items(), key=lambda kv: kv[1])
     if cnt < len(feats) * min_ratio:
         return None
-    # 命中的图标中心
-    cx = bx * 3 + iw // 2
-    cy = by * 3 + ih // 2
-    if 0 <= cx < W and 0 <= cy < H:
-        return (cx, cy)
-    return None
+    cx = bx + gx * 3 + iw // 2
+    cy = by + gy * 3 + ih // 2
+    return (cx, cy)
 
 
 def click_icon(win, name: str, tol: int = 45) -> bool:
@@ -102,8 +105,8 @@ def click_pic(win, name: str, sim: float = 0.9) -> bool:
     return False
 
 
-def _lines(im):
-    words = sorted(bot.ocr_words(im), key=lambda w: (w[2], w[1]))
+def _lines(im, box=None):
+    words = sorted(bot.ocr_words(im, box), key=lambda w: (w[2], w[1]))
     lines, cur, last = [], [], None
     for w in words:
         if last is None or abs(w[2] - last) <= 16:
@@ -115,10 +118,10 @@ def _lines(im):
     return lines
 
 
-def find_text_center(im, target: str):
-    """在 OCR 文本行里找 target（如「背包」「道具」），返回其中心 (x, y) 或 None。"""
+def find_text_center(im, target: str, box=None):
+    """在 OCR 文本行里找 target（如「背包」「道具」），返回其中心 (x, y) 或 None。box 限定搜索区域。"""
     target = bot._norm_ocr(target)
-    for line in _lines(im):
+    for line in _lines(im, box):
         norm = bot._norm_ocr("".join(w[0] for w in line))
         idx = norm.find(target)
         if idx < 0:
