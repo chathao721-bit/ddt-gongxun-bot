@@ -347,7 +347,7 @@ class LoopRunner:
           4) 失败回退原生剪贴板 Ctrl+A/Ctrl+V + SendMessage。
         """
         win = self.win
-        cnt = self.buy_count if hasattr(self, "buy_count") else 99
+        cnt = self.buy_count
         # 1) 点数量输入框
         bot.click_abs(win, 474, 332, 0.2)
         time.sleep(0.3)

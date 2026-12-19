@@ -1368,10 +1368,12 @@ def read_merit_panel(im: Image.Image) -> int | None:
 def read_merit(im: Image.Image) -> int | None:
     """读「现有功勋」数量（开启功勋红包窗口左上角 现有功勋 后面那个数字）。
 
-    实测 1000x600 下「现有功勋」在 (355..410, 97..111)，数字在 (430..468, 98..108)。
+    实测 1000x600 下「现有功勋」在 (355..410, 97..111)，数字在 (418..492, 88..114)。
+    数字小（<20px 高）OCR 直读会截断成前两位（如 974600→97），**放大 3 倍后可正确读出**。
     """
     try:
-        txt = _norm_ocr(ocr_text(im, (340, 80, 560, 130)))
+        crop = im.crop((418, 88, 492, 114)).resize((444, 156))
+        txt = _norm_ocr(ocr_text(crop))
         digits = "".join(ch for ch in txt if ch.isdigit())
         return int(digits) if digits else None
     except Exception:
