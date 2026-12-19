@@ -54,18 +54,19 @@ def find_icon(im, name: str, tol: int = 45, min_ratio: float = 0.6, box=None):
     else:
         bx, by = 0, 0
     H, W = a.shape[:2]
-    votes: dict[tuple, int] = {}
-    for fx, fy, (r, g, b) in feats:
+    from collections import defaultdict
+    votes: dict[tuple, set] = defaultdict(set)
+    for fi, (fx, fy, (r, g, b)) in enumerate(feats):
         ox_t = int(fx * (iw - 1)); oy_t = int(fy * (ih - 1))
         diff = np.abs(a - np.array([r, g, b])).max(axis=2)
         ys, xs = np.where(diff <= tol)
         for y, x in zip(ys.tolist(), xs.tolist()):
             key = ((x - ox_t) // 3, (y - oy_t) // 3)
-            votes[key] = votes.get(key, 0) + 1
+            votes[key].add(fi)          # 按“特征点个数”投票，不是像素数
     if not votes:
         return None
-    (gx, gy), cnt = max(votes.items(), key=lambda kv: kv[1])
-    if cnt < len(feats) * min_ratio:
+    (gx, gy), vset = max(votes.items(), key=lambda kv: len(kv[1]))
+    if len(vset) < len(feats) * min_ratio:
         return None
     cx = bx + gx * 3 + iw // 2
     cy = by + gy * 3 + ih // 2
