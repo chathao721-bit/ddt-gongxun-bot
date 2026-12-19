@@ -81,14 +81,17 @@ def page_anchors(im) -> str:
         return "GONGXUN"
     if "公会商店" in t:
         return "GUILD_SHOP"
-    if "公会俱乐部" in t:
-        return "GUILD"
     if "道具" in t and "背包" in t:
         return "BACKPACK"
-    # 游戏大厅有「快速组队/开始游戏」；小镇没有，优先判游戏大厅
+    # 游戏大厅：有 快速组队/开始游戏（优先）
     if "开始游戏" in t or "快速组队" in t:
         return "GAMEHALL"
-    # 小镇场景（建筑文字）
-    if any(k in t for k in ("公会俱乐部", "训练场", "铁匠铺", "购物中心", "拍卖场", "师徒圣殿", "结婚礼堂", "退出")):
+    # 小镇：多个建筑名 + 退出
+    if any(k in t for k in ("训练场", "购物中心", "拍卖场", "师徒圣殿", "结婚礼堂", "名人堂", "远征码头", "铁匠铺")):
         return "TOWN"
+    # 公会界面：公会公告/事件/捐献/维持费 等
+    if any(k in t for k in ("公会公告", "公会事件", "捐献", "维持费", "公会周亩", "公会使命")):
+        return "GUILD"
+    if "公会俱乐部" in t:
+        return "GUILD"
     return "UNKNOWN"

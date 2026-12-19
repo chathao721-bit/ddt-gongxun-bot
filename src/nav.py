@@ -19,9 +19,8 @@ def _grab(win):
     return bot.grab(win)
 
 
-def _click_text(win, im, target: str, dy: int = -52) -> bool:
-    """按 OCR 文字点目标。默认 dy=-52：底部导航按钮的图标在文字上方约 52px。
-    建筑类（公会俱乐部）图标在文字下方，传 dy=+40。"""
+def _click_text(win, im, target: str, dy: int = -24) -> bool:
+    """按 OCR 文字点目标。默认 dy=-24：底部导航按钮的图标在文字上方约 24~52px 之间。"""
     c = vision.find_text_center(im, target)
     if not c:
         return False
@@ -37,16 +36,45 @@ def _activate(win):
         time.sleep(0.6)
 
 
+def go_home(win, max_steps: int = 8) -> bool:
+    """识别当前场景，不在小镇(TOWN)就点「返回/退出」回到小镇主页面。"""
+    for _ in range(max_steps):
+        _activate(win)
+        try:
+            im = _grab(win)
+        except Exception:
+            time.sleep(0.6)
+            continue
+        pg = vision.page_anchors(im)
+        if pg == "TOWN":
+            return True
+        if pg == "OVERLAY":
+            bot.click_center_op(win.hwnd)
+            time.sleep(0.6)
+            continue
+        clicked = False
+        for key in ("返回", "退出"):
+            c = vision.find_text_center(im, key)
+            if c:
+                op_backend.click_background(win.hwnd, c[0], c[1] - 24)
+                clicked = True
+                time.sleep(1.0)
+                break
+        if not clicked:
+            time.sleep(0.6)
+    return vision.page_anchors(_grab(win)) == "TOWN"
+
+
 def _goto_backpack(win) -> bool:
-    """从小镇/游戏大厅回到背包，并点「道具」标签。"""
+    """从小镇回到背包，并点「道具」标签。"""
     for _ in range(6):
         im = _grab(win)
         pg = vision.page_anchors(im)
         if pg == "BACKPACK":
             return _click_text(win, im, "道具", dy=-8)
-        if _click_text(win, im, "背包", dy=-52):
+        if _click_text(win, im, "背包", dy=-24):
             continue
-        _click_text(win, im, "返回", dy=-52) or _click_text(win, im, "退出", dy=-52)
+        _click_text(win, im, "返回", dy=-24) or _click_text(win, im, "退出", dy=-24)
         time.sleep(0.4)
     return False
 
@@ -58,13 +86,19 @@ def _goto_guild_shop(win) -> bool:
         pg = vision.page_anchors(im)
         if pg == "GUILD_SHOP":
             return True
-        if pg in ("GUILD", "TOWN", "GAMEHALL", "UNKNOWN"):
-            # 公会俱乐部是小镇建筑：文字下方是建筑
-            if _click_text(win, im, "公会俱乐部", dy=40) or _click_text(win, im, "公会", dy=40):
+        if pg == "TOWN":
+            c = vision.find_text_center(im, "公会俱乐部")
+            if c:
+                op_backend.click_background(win.hwnd, c[0], c[1] + 40)   # 建筑在文字下方
+                time.sleep(1.2)
                 continue
-            _click_text(win, im, "更多", dy=-52)
+        if pg == "GUILD":
+            if _click_text(win, im, "公会商店", dy=8):
+                continue
+            # 公会商店入口没文字时，点「公会公告/公会事件」旁边的页签区兜底
+            _click_text(win, im, "公会事件", dy=8) or _click_text(win, im, "公会公告", dy=8)
             continue
-        _click_text(win, im, "返回", dy=-52) or _click_text(win, im, "退出", dy=-52)
+        _click_text(win, im, "返回", dy=-24) or _click_text(win, im, "退出", dy=-24)
         time.sleep(0.4)
     return False
 
@@ -141,6 +175,6 @@ def nav_to_gongxun(win, buy: bool = True, max_steps: int = 30) -> bool:
             bot.do_buy(win, 1)
             time.sleep(1.0)
             continue
-        _click_text(win, im, "返回", dy=-52) or _click_text(win, im, "退出", dy=-52)
+        _click_text(win, im, "返回", dy=-24) or _click_text(win, im, "退出", dy=-24)
         time.sleep(0.6)
     return False
