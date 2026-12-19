@@ -159,15 +159,24 @@ class GongxunStateMachine:
         self._goto(State.SCREEN, "初始化完成")
 
     def _s_SCREEN(self):
-        """检测 1：是否在「开启功勋红包」页面。每次循环都后台恢复+去遮罩，再抓屏。"""
-        self.win = bot.background_prepare(self.hwnd)
-        self.shot = bot.grab(self.win)
-        kind, score = bot.screen_kind(self.shot)
-        self._emit(f"[FSM] 检测画面: kind={kind} popup_score={round(score,3)}")
-        if kind != "GONGXUN":
-            self._goto(State.ERROR, f"不在「开启功勋红包」页面(popup_score={round(score,3)})，停止以避免误点")
-            return
-        self._goto(State.CHECK_GRID, "在功勋红包页面")
+        """检测 1：是否在「开启功勋红包」页面。先激活游戏画面（后台恢复+点遮罩），
+        检测不到就等待重试（给时间进入功勋红包页），最多 30 秒，避免直接退出。"""
+        for attempt in range(30):
+            self.win = bot.background_prepare(self.hwnd)
+            try:
+                self.shot = bot.grab(self.win)
+            except Exception:
+                time.sleep(1.0)
+                continue
+            kind, score = bot.screen_kind(self.shot)
+            if attempt == 0 or kind == "GONGXUN":
+                self._emit(f"[FSM] 检测画面: kind={kind} popup_score={round(score,3)}")
+            if kind == "GONGXUN":
+                self._goto(State.CHECK_GRID, "在功勋红包页面")
+                return
+            time.sleep(1.0)
+        self._emit("[FSM] 30秒内未检测到「开启功勋红包」页面，停止")
+        self._goto(State.ERROR, "不在「开启功勋红包」页面(等待30s后仍不在)")
 
     def _s_CHECK_GRID(self):
         if self.max_rounds and self.rounds_done >= self.max_rounds:

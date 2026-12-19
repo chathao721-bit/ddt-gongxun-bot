@@ -1067,8 +1067,8 @@ def screen_kind(im: Image.Image) -> tuple[str, float]:
         orange = lv5_tab_present(im)
         if score >= POPUP_SCORE_MIN and (score >= 0.55 or orange):
             return "GONGXUN", score
-    # OCR 按字兜底
-    text = ocr_text(im)
+    # OCR 按字兜底（去空格归一化，因为 Windows OCR 逐字带空格）
+    text = _norm_ocr(ocr_text(im))
     if text and any(k in text for k in _GX_TEXT_KEYS):
         loc2 = (POPUP_L, POPUP_T, 1.0) if (abs(W - BASE_W) <= 40 and abs(H - BASE_H) <= 40) else _get_popup_loc()
         if loc2 is None:
