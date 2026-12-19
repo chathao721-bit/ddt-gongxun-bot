@@ -93,7 +93,11 @@ def _goto_guild_shop(win) -> bool:
                 time.sleep(1.2)
                 continue
         if pg == "GUILD":
-            if _click_text(win, im, "公会商店", dy=8):
+            # 先用位图找「公会商城」图标
+            if vision.click_pic(win, "公会商城", 0.8):
+                time.sleep(1.0)
+                continue
+            if _click_text(win, im, "公会商城", dy=8):
                 continue
             # 公会商店入口没文字时，点「公会公告/公会事件」旁边的页签区兜底
             _click_text(win, im, "公会事件", dy=8) or _click_text(win, im, "公会公告", dy=8)
