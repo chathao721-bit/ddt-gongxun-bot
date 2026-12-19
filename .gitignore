@@ -1,2 +1,8 @@
 ﻿# 运行产物（日志、截图等），不上传
 output/
+
+__pycache__/
+*.pyc
+cfg.ini
+ddt.zip
+大漠综合工具.exe
