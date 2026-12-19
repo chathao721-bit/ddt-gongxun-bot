@@ -1,0 +1,279 @@
+# -*- coding: utf-8 -*-
+"""循环式控制器：每轮「抓屏 → 判断场景 → 做对应操作」。
+
+替代状态机（状态机状态多、异常易退出）。核心就一个 while 循环：
+看当前是什么场景（page_anchors），就做该场景该做的事；做一步立刻回到循环重新判断。
+"""
+from __future__ import annotations
+
+import time
+import traceback
+
+import ddt_gongxun_redpacket_bot as bot
+import vision
+import nav
+
+MERIT_STOP_BELOW = 1000  # 现有功勋 < 1000 且 1级数量=0 → 任务结束
+
+
+class LoopRunner:
+    def __init__(self, hwnd: int, *, max_rounds: int = 0, stop_event=None,
+                 log=None, sell_unknown: bool = True, collect_ji: bool = True,
+                 collect_qianghua: bool = True, assume_empty_first: bool = False):
+        self.hwnd = hwnd
+        self.max_rounds = max_rounds
+        self.stop_event = stop_event
+        self._logfn = log or print
+        self.sell_unknown = sell_unknown
+        self.collect_ji = collect_ji
+        self.collect_qianghua = collect_qianghua
+        self.tpls = bot.load_keep_templates()
+        self.win = None
+        self.rounds_done = 0
+        self.result = None          # None=运行中 / "DONE" / "STOPPED"
+        self.last_scene = None
+        self.need_buy = False       # 需要去公会商城买 1级功勋红包
+        self.bp_tries = 0
+
+    def _log(self, s: str) -> None:
+        self._logfn(s)
+
+    # ------------------------------------------------------------------
+    def run(self) -> str:
+        self._log("[loop] 循环控制器启动")
+        while True:
+            if self.stop_event is not None and self.stop_event.is_set():
+                self._log("[loop] 收到停止请求")
+                return "STOPPED"
+            if self.result:
+                return self.result
+            try:
+                self.tick()
+            except Exception:
+                self._log("[loop] tick 异常:\n" + traceback.format_exc())
+                time.sleep(1.0)
+            if self.max_rounds and self.rounds_done >= self.max_rounds:
+                self._log(f"[loop] 已完成 {self.rounds_done} 轮 -> 结束")
+                return "DONE"
+
+    # ------------------------------------------------------------------
+    def tick(self) -> None:
+        """做一步：抓屏 → 判断场景 → 分派。"""
+        self.win = bot.background_prepare(self.hwnd)
+        shot = bot.grab(self.win)
+        scene = vision.page_anchors(shot)
+        if scene != self.last_scene:
+            self._log(f"[loop] 场景 -> {scene}")
+            self.last_scene = scene
+
+        if scene == "OVERLAY":
+            bot.click_center_op(self.hwnd)
+            time.sleep(0.5)
+            return
+        if scene == "GONGXUN":
+            self._tick_gongxun(shot)
+            return
+        if scene == "BACKPACK":
+            self._tick_backpack(shot)
+            return
+        if scene == "GUILD_SHOP":
+            self._tick_guild_shop(shot)
+            return
+        if scene == "GUILD":
+            if vision.click_icon(self.win, "公会商城"):
+                time.sleep(1.0)
+                return
+            nav.go_home(self.win)
+            return
+        if scene == "TOWN":
+            if self.need_buy:
+                c = vision.find_text_center(shot, "公会俱乐部", nav.TOWN_BOX)
+                if c:
+                    bot.click_abs(self.win, c[0], c[1] + 40, 0.3)
+                    time.sleep(1.2)
+                    return
+            self._open_backpack(shot)
+            return
+        if scene == "GAMEHALL":
+            c = vision.find_text_center(shot, "返回", nav.NAV_BOX)
+            if c:
+                bot.click_abs(self.win, c[0], c[1] - 24, 0.3)
+                time.sleep(1.0)
+                return
+            nav.go_home(self.win)
+            return
+        # UNKNOWN 等：回小镇
+        nav.go_home(self.win)
+
+    # ------------------------------------------------------------------
+    def _open_backpack(self, shot) -> None:
+        c = vision.find_text_center(shot, "背包", nav.NAV_BOX)
+        if c:
+            bot.click_abs(self.win, c[0], c[1] - 24, 0.3)
+            time.sleep(1.0)
+            self.bp_tries = 0
+            return
+        nav.go_home(self.win)
+
+    def _tick_backpack(self, shot) -> None:
+        """个人资料面板：找 1级功勋红包 图标 → 打开；没有 → 道具页签 / 回小镇去买。"""
+        pt = vision.find_icon(shot, "一级功勋红包", 45, 0.6, (540, 140, 800, 345))
+        if pt:
+            nav.send_click(self.win, pt[0], pt[1])
+            time.sleep(0.8)
+            nav.send_click(self.win, pt[0] + 39, pt[1] + 13)   # 菜单「打开」
+            time.sleep(1.2)
+            return
+        # 没看到红包：先尝试点「道具」页签（可能还在装备页）
+        self.bp_tries += 1
+        if self.bp_tries <= 2:
+            nav.send_click(self.win, 885, 347)
+            time.sleep(0.8)
+            return
+        # 道具页也没有红包 → 回小镇（need_buy 去公会商城买）
+        self.bp_tries = 0
+        self.need_buy = True
+        nav.go_home(self.win)
+
+    def _tick_guild_shop(self, shot) -> None:
+        """公会商城：买 1 个 1级功勋红包，然后回小镇。"""
+        ok = self._buy_in_guild_shop(shot)
+        if ok:
+            self.need_buy = False
+            self._log("[loop] 购买成功 -> 回小镇")
+        nav.go_home(self.win)
+
+    def _buy_in_guild_shop(self, shot) -> bool:
+        win = self.win
+        c = vision.find_text_center(shot, "1级功勋红包", box=(200, 140, 700, 300))
+        if not c:
+            bot.click_abs(win, 194, 145, 0.3)   # 点 LV1 页签
+            time.sleep(0.8)
+            shot = bot.grab(win)
+        bot.click_abs(win, 550, 210, 0.3)        # 1级功勋红包行的「购买」
+        time.sleep(1.0)
+        shot = bot.grab(win)
+        t = bot._norm_ocr(bot.ocr_text(shot))
+        if "支付" in t:
+            bot.click_abs(win, 432, 335, 0.3)    # 「确定」
+            time.sleep(1.0)
+            return True
+        return False
+
+    # ------------------------------------------------------------------
+    def _tick_gongxun(self, shot) -> None:
+        """开启功勋红包页：数量0→结束/购买；有物品→收/卖；空→开启。"""
+        win = self.win
+        zero = bot.level1_count_is_zero(shot, win)
+        merit = bot.read_merit(shot)
+        if zero:
+            if merit is not None and merit < MERIT_STOP_BELOW:
+                self._log(f"[loop] 1级红包数量=0 且 现有功勋={merit} < {MERIT_STOP_BELOW} -> 任务结束")
+                self.result = "DONE"
+                return
+            # 数量 0 但功勋还够 → 去公会商城买
+            self.need_buy = True
+            self._close_gongxun_window()
+            return
+        occ, _full = bot.grid_stats(win, shot)
+        if occ > 0:
+            self._handle_items(shot)
+            return
+        self._do_open()
+
+    def _close_gongxun_window(self) -> None:
+        """点开启功勋红包窗口右上角 X 关掉。"""
+        bot.click_abs(self.win, 920, 55, 0.3)
+        time.sleep(0.8)
+
+    def _do_open(self) -> None:
+        """勾连续开启 → 等开启按钮可点 → 选1级 → 点开启 → 等开启结束。"""
+        win = self.win
+        shot = bot.grab(win)
+        if not bot.continuous_checked(win, shot):
+            self._log("[loop] 连续开启未勾 -> 点勾")
+            bot.click(win, bot.PT_CONTINUOUS_CHECK, 0.25)
+            time.sleep(0.3)
+            shot = bot.grab(win)
+        for _ in range(30):
+            if bot.opening_button_state(shot, win) == "IDLE":
+                break
+            time.sleep(0.35)
+            shot = bot.grab(win)
+        pt = bot._sc(win, bot.PT_LV1_TAB)
+        ok = False
+        for _ in range(3):
+            bot.click_abs(win, pt[0], pt[1], 0.3)
+            time.sleep(0.5)
+            shot = bot.grab(win)
+            if bot.quickbuy_page(shot):
+                return
+            if bot._selected_level_in_title(shot) == 1:
+                ok = True
+                break
+        if not ok:
+            self._log("[loop] 1级 tab 未确认选中 -> 跳过本次")
+            return
+        bot.click(win, bot.PT_OPEN, 0.25)
+        self._wait_opening()
+
+    def _wait_opening(self) -> None:
+        t0 = time.time()
+        idle = 0
+        empty_since = None
+        while time.time() - t0 < 90.0:
+            time.sleep(0.35)
+            try:
+                cur = bot.grab(self.win)
+            except Exception:
+                continue
+            btn = bot.opening_button_state(cur, self.win)
+            occ, full = bot.grid_stats(self.win, cur)
+            if occ == 0:
+                if empty_since is None:
+                    empty_since = time.time()
+                elif time.time() - empty_since >= 4.0:
+                    return
+            else:
+                empty_since = None
+            idle = idle + 1 if btn == "IDLE" else 0
+            if full or idle >= 3:
+                return
+
+    def _handle_items(self, shot) -> None:
+        """奖励格有物品：识别可留物 → 逐个点击收取 → 全部出售。"""
+        win = self.win
+        pending = []
+        for r, c, b in bot.cell_boxes(win):
+            cell = shot.crop(b)
+            if bot.cell_is_empty(cell):
+                continue
+            nm = bot.match_keep(cell, self.tpls)
+            if nm:
+                is_ji = nm.startswith("keep_ji_")
+                is_q = nm == "keep_qianghuashi4"
+                if (is_ji and not self.collect_ji) or (is_q and not self.collect_qianghua):
+                    continue
+                pending.append((r, c, b, nm))
+        self._log(f"[loop] 可留 {len(pending)} 个: {[p[3] for p in pending]}")
+        for r, c, b, nm in pending:
+            cx, cy = (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
+            done = False
+            for _ in range(3):
+                bot.click_abs(win, cx, cy, 0.35)
+                time.sleep(0.4)
+                if bot.cell_is_empty(bot.grab(win).crop(b)):
+                    done = True
+                    break
+            if not done:
+                self._log(f"[loop] {nm} 点击3次仍未清空 -> 中止本轮避免误卖")
+                return
+        bot.click(win, bot.PT_SELL_ALL, 0.3)
+        time.sleep(0.3)
+        bot.press_enter(0.3, win.hwnd)
+        time.sleep(0.8)
+        shot2 = bot.grab(win)
+        occ, _ = bot.grid_stats(win, shot2)
+        self._log(f"[loop] 出售后剩余 {occ}")
+        if occ == 0:
+            self.rounds_done += 1

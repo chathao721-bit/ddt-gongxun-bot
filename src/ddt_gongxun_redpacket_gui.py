@@ -270,19 +270,19 @@ class App:
         writer = QueueWriter(self.q, prefix)
         try:
             with contextlib.redirect_stdout(writer):
-                sm = fsm.GongxunStateMachine(
-                    it.hwnd, buy_count=buy, max_rounds=rounds,
+                import ddt_gongxun_loop as loop
+                runner = loop.LoopRunner(
+                    it.hwnd, max_rounds=rounds,
                     stop_event=it.stop_event,
                     log=lambda msg: self.q.put(("LOG", prefix + msg)),
-                    assume_empty_first=bool(self.assume_var.get()),
                     sell_unknown=bool(self.sell_unknown_var.get()),
                     collect_ji=bool(self.collect_ji_var.get()),
                     collect_qianghua=bool(self.collect_qianghua_var.get()),
+                    assume_empty_first=bool(self.assume_var.get()),
                 )
-                while not sm.terminal:
-                    sm.step()
-                    self.q.put(("INST_STATE", (it.idx, f"{sm.state.value}({fsm.STATE_ZH.get(sm.state, sm.state.value)})")))
-                print(f"状态机结束: {sm.state.value} 轮次={sm.rounds_done}")
+                result = runner.run()
+                self.q.put(("INST_STATE", (it.idx, f"结束:{result}")))
+                print(f"[loop] 结束: {result} 轮次={runner.rounds_done}")
         except BaseException:
             self.q.put(("LOG", prefix + traceback.format_exc()))
         finally:
