@@ -102,7 +102,7 @@ def go_home(win, max_steps: int = 8) -> bool:
             c = (vision.find_icon(im, name, 45, 0.6, nav.NAV_BOX)
                  or vision.find_text_center(im, name, nav.NAV_BOX))
             if c:
-                op_backend.click_background(win.hwnd, c[0], c[1] - 24)
+                op_backend.click_background(win.hwnd, c[0], c[1] - 12)
                 clicked = True
                 time.sleep(1.0)
                 break

@@ -104,7 +104,7 @@ class LoopRunner:
             c = vision.find_icon(shot, "nav_back", 45, 0.6, nav.NAV_BOX) or \
                 vision.find_text_center(shot, "返回", nav.NAV_BOX)
             if c:
-                bot.click_abs(self.win, c[0], c[1] - 24, 0.3)
+                bot.click_abs(self.win, c[0], c[1] - 12, 0.3)
                 time.sleep(1.0)
                 return
             nav.go_home(self.win)
