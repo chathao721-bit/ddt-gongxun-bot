@@ -1363,9 +1363,13 @@ def read_merit(im: Image.Image) -> int | None:
 
 
 def quickbuy_page(im: Image.Image) -> bool:
-    """判断当前是否在「快速购买」弹窗（有「您总共需要支付」这句就是）。"""
+    """判断当前是否在「快速购买」弹窗。
+
+    弹窗标题「快速购买」或正文「您总共需要支付」（OCR 去空格后匹配）。
+    注意：点「现有功勋」也会弹出这个窗，是**打开红包数量入口**，不是没红包才出现。
+    """
     t = _norm_ocr(ocr_text(im))
-    return ("您总共需要支付" in t) or ("总共需要支付" in t)
+    return ("快速购买" in t) or ("总共需要支付" in t) or ("您总共需要支付" in t)
 
 
 def find_quickbuy_buy_button(im: Image.Image) -> tuple[int, int] | None:

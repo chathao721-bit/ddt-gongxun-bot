@@ -241,8 +241,13 @@ class LoopRunner:
             bot.click_abs(win, pt[0], pt[1], 0.3)
             time.sleep(0.5)
             shot = bot.grab(win)
+            # 点 1级 tab 时可能弹出「快速购买」窗（点现有功勋的入口）：
+            #   有红包可开时应关闭它继续；没有红包时应走购买。这里先关掉再选级。
             if bot.quickbuy_page(shot):
-                return
+                self._log("[loop] 选级时弹出快速购买窗 -> 关闭后重选")
+                bot.click_abs(win, 675, 175, 0.3)   # 快速购买窗右上角 X
+                time.sleep(0.6)
+                continue
             if bot._selected_level_in_title(shot) == 1:
                 ok = True
                 break
