@@ -167,33 +167,40 @@ def buy_guild_shop_lv1(win) -> None:
 
 
 def buy_guild_shop_lv1(win) -> None:
-    """在公会商城里买 1 个 1级功勋红包（实测坐标来自 1000x600 真实截图）：
+    """公会商城买 1 个 1级功勋红包：
 
-    - 1级功勋红包在 **LV2 页签** 的列表里：页签 (210,230)，条目 (350,225)；
-    - 购买按钮（200 功勋 / 1 个）：(540, 220)；
-    - 点购买后如有确认框，OCR 找「确认/确定」点击。
+    1) OCR 找「1级功勋红包」的「1」确定该行（判断当前是一级功勋红包）；
+    2) 点该行右侧的购买按钮；
+    3) 弹出「确认支付」→ 点「确定」完成购买。
     """
-    # 1) 点 LV2 页签
-    click_abs2(win, 210, 230)
-    time.sleep(0.8)
     im = _grab(win)
-    ok = "1级功勋红包" in bot._norm_ocr(bot.ocr_text(im))
-    print("  公会商城 LV2 列表含1级功勋红包:", ok)
-    # 2) 点购买按钮
-    click_abs2(win, 540, 220)
+    # 1) 找 1级功勋红包 的「1」（商城条目区）
+    c = vision.find_text_center(im, "1级功勋红包", box=(200, 140, 700, 300)) \
+        or vision.find_text_center(im, "1", box=(240, 140, 420, 300))
+    if not c:
+        # 兜底：先点 LV2 页签再按固定行
+        click_abs2(win, 210, 230)
+        time.sleep(0.8)
+        im = _grab(win)
+        c = vision.find_text_center(im, "1", box=(240, 140, 420, 300))
+    row_y = c[1] if c else 220
+    print("  1级功勋红包行 y =", row_y)
+    # 2) 点该行右侧购买按钮（行高约 45，按钮在行右侧 x≈540）
+    click_abs2(win, 540, row_y + 12)
     time.sleep(1.0)
-    # 3) 确认框：OCR 找「確認/确认/确定」，找不到就用实测坐标 (430,342)（左键=确认）
+    # 3) 确认支付 → 点「确定」
     im = _grab(win)
-    clicked = False
-    for key in ("確認", "确认", "確定", "确定", "是"):
-        c = vision.find_text_center(im, key)
-        if c:
-            click_abs2(win, c[0], c[1])
-            clicked = True
-            time.sleep(0.8)
-            break
-    if not clicked and ("確認支付" in bot._norm_ocr(bot.ocr_text(im)) or "确认支付" in bot._norm_ocr(bot.ocr_text(im))):
-        click_abs2(win, 430, 342)   # 实测：确认支付弹窗左键=确认
+    t = bot._norm_ocr(bot.ocr_text(im))
+    if ("确认支付" in t) or ("確認支付" in t):
+        for key in ("确定", "確定"):
+            cc = vision.find_text_center(im, key, box=(380, 260, 640, 400))
+            if cc:
+                click_abs2(win, cc[0], cc[1])
+                time.sleep(0.8)
+                return
+        # 找不到文字就点弹窗左键（实测 430,342 为确定）
+        click_abs2(win, 430, 342)
+        time.sleep(0.8)
 
 
 def click_abs2(win, x, y) -> None:
