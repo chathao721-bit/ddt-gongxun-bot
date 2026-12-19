@@ -121,6 +121,29 @@ def click_icon(win, name: str, tol: int = 45) -> bool:
     return False
 
 
+# ---------------- 位图场景判定 ----------------
+# 用户提供的场景位图模板（assets/pics/*.bmp）。
+# 每个模板 = 一个场景的锚点图。用 find_icon（特征投票+灰度相关）在整幅画面里找。
+_SCENE_BITMAPS: dict[str, list[str]] = {
+    "GONGXUN":  ["开启勋章红包"],          # 开启功勋红包窗口标题「开」字
+    "OPENING":  ["正在开启功勋红包"],      # 正在开启时中间的红包动画
+    "GUILD_SHOP": ["公会商城内"],          # 公会商城里的绿宝石坠饰图标
+}
+
+
+def scene_by_bitmap(im) -> tuple[str, tuple | None]:
+    """用位图锚点判断当前场景。返回 (场景名, 锚点位置) 或 (None, None)。
+
+    只覆盖 OCR 锚点覆盖不到/易变的场景；先于/配合 page_anchors 使用。
+    """
+    for scene, names in _SCENE_BITMAPS.items():
+        for name in names:
+            pt = find_icon(im, name, tol=45, min_ratio=0.6, min_corr=0.5)
+            if pt:
+                return scene, pt
+    return None, None
+
+
 def find_pic(win, name: str, sim: float = 0.9):
     """在绑定窗口内找位图模板，返回 (x, y) 或 None。"""
     try:

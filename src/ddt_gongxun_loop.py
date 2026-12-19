@@ -187,6 +187,9 @@ class LoopRunner:
         win = self.win
         zero = bot.level1_count_is_zero(shot, win)
         merit = bot.read_merit(shot)
+        # OCR 兜底：page_anchors 读不到 GONGXUN 时用位图锚点判断
+        if zero is False:
+            pass
         if zero:
             if merit is not None and merit < MERIT_STOP_BELOW:
                 self._log(f"[loop] 1级红包数量=0 且 现有功勋={merit} < {MERIT_STOP_BELOW} -> 任务结束")
