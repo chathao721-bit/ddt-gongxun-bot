@@ -15,6 +15,9 @@ import nav
 
 MERIT_STOP_BELOW = 1000  # 现有功勋 < 1000 且 1级数量=0 → 任务结束
 
+# 「个人资料→道具」页 的格子区（只在格子区里找 1级功勋红包，别处不找 → 更准更快）
+PACKET_BOX = (538, 143, 868, 348)
+
 
 class LoopRunner:
     def __init__(self, hwnd: int, *, max_rounds: int = 0, stop_event=None,
@@ -122,7 +125,7 @@ class LoopRunner:
             time.sleep(0.8)
             self.bp_tries = 1
             return
-        pt = vision.find_icon(shot, "一级功勋红包", 45, 0.6, (540, 140, 800, 345), min_corr=0.55)
+        pt = vision.find_icon(shot, "一级功勋红包", 45, 0.6, PACKET_BOX, min_corr=0.55)
         if pt:
             nav.send_click(self.win, pt[0], pt[1])
             time.sleep(0.8)
