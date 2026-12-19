@@ -8,11 +8,34 @@
 """
 from __future__ import annotations
 
+import ctypes
 import time
 
 import ddt_gongxun_redpacket_bot as bot
 import op_backend
 import vision
+
+
+def real_click(win, x, y, double: bool = False) -> None:
+    """真实鼠标点击（SetCursorPos + mouse_event）。
+
+    实测：个人资料面板右侧「道具」页签只认真实鼠标，OP windows 模式消息点击无效。
+    """
+    top = bot.user32.GetAncestor(win.hwnd, 2) or win.hwnd
+    try:
+        bot.user32.SetForegroundWindow(top)
+    except Exception:
+        pass
+    time.sleep(0.15)
+    ctypes.windll.user32.SetCursorPos(int(win.left) + int(x), int(win.top) + int(y))
+    time.sleep(0.08)
+    ctypes.windll.user32.mouse_event(0x0002, 0, 0, 0, 0)
+    ctypes.windll.user32.mouse_event(0x0004, 0, 0, 0, 0)
+    if double:
+        time.sleep(0.05)
+        ctypes.windll.user32.mouse_event(0x0002, 0, 0, 0, 0)
+        ctypes.windll.user32.mouse_event(0x0004, 0, 0, 0, 0)
+    time.sleep(0.3)
 
 
 def _grab(win):
@@ -71,24 +94,13 @@ def go_home(win, max_steps: int = 8) -> bool:
 
 
 def _goto_backpack(win) -> bool:
-    """点底部「背包」→ 打开个人资料面板 → 点右侧「道具」竖排标签。"""
+    """点底部「背包」→ 打开个人资料面板（返回 True 表示面板已开）。"""
     for _ in range(6):
         im = _grab(win)
         pg = vision.page_anchors(im)
         if pg == "BACKPACK":
             return True
-        # 点底部「背包」导航（图标在文字上方）
         if _click_text(win, im, "背包", dy=-24):
-            time.sleep(1.0)
-            # 打开的是个人资料面板：右侧竖排「装备/道具/卡牌」，点「道」字
-            im = _grab(win)
-            for t, x, y, w2, h2 in bot.ocr_words(im, (900, 240, 1000, 480)):
-                if t.strip() == "道":
-                    op_backend.click_background(win.hwnd, x + w2 // 2, y + h2 + 6)
-                    time.sleep(1.0)
-                    return True
-            # 找不到「道」字就点固定位置（右缘道具标签）
-            op_backend.click_background(win.hwnd, 975, 360)
             time.sleep(1.0)
             return True
         _click_text(win, im, "返回", dy=-24) or _click_text(win, im, "退出", dy=-24)
@@ -240,14 +252,18 @@ def nav_to_gongxun(win, buy: bool = True, max_steps: int = 30) -> bool:
             return True
 
         if pg == "BACKPACK":
-            _click_text(win, im, "道具", dy=-8)
-            # 找一级功勋红包并点开
-            for key in ("一级功勋红包", "功勋红包", "功勋"):
-                c = vision.find_text_center(im, key)
-                if c:
-                    op_backend.click_background(win.hwnd, c[0], c[1] + 6)
-                    time.sleep(1.0)
-                    break
+            # 1) 道具网格里位图找「1级功勋红包」图标（不用坐标，动态找）
+            pt = vision.find_icon(im, "一级功勋红包", 45, 0.6, (540, 140, 800, 345))
+            if pt is None:
+                # 还在「装备」页：真实鼠标点右侧「道具」页签 (885,347)
+                real_click(win, 885, 347)
+                time.sleep(0.8)
+                continue
+            # 2) 点红包图标 → 弹菜单 → 点「打开」（图标右下 +39,+13）
+            real_click(win, pt[0], pt[1])
+            time.sleep(0.8)
+            real_click(win, pt[0] + 39, pt[1] + 13)
+            time.sleep(1.2)
             continue
 
         # 小镇/游戏大厅/公会等

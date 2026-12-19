@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import ctypes
 import time
 from pathlib import Path
 
@@ -72,10 +73,22 @@ def find_icon(im, name: str, tol: int = 45, min_ratio: float = 0.6, box=None):
 
 
 def click_icon(win, name: str, tol: int = 45) -> bool:
+    """找到图标并真实鼠标双击（公会商城图标实测需双击）。"""
     im = bot.grab(win)
     pt = find_icon(im, name, tol)
     if pt:
-        op_backend.click_background(win.hwnd, pt[0], pt[1])
+        top = bot.user32.GetAncestor(win.hwnd, 2) or win.hwnd
+        try:
+            bot.user32.SetForegroundWindow(top)
+        except Exception:
+            pass
+        time.sleep(0.15)
+        ctypes.windll.user32.SetCursorPos(int(win.left) + int(pt[0]), int(win.top) + int(pt[1]))
+        time.sleep(0.08)
+        for _ in range(2):
+            ctypes.windll.user32.mouse_event(0x0002, 0, 0, 0, 0)
+            ctypes.windll.user32.mouse_event(0x0004, 0, 0, 0, 0)
+            time.sleep(0.05)
         time.sleep(1.0)
         return True
     return False
@@ -147,6 +160,8 @@ def page_anchors(im) -> str:
     if "公会商店" in t or "公会商城" in t:
         return "GUILD_SHOP"
     if "道具" in t and "背包" in t:
+        return "BACKPACK"
+    if "个人资料" in t or "背包整理" in t:
         return "BACKPACK"
     # 游戏大厅：有 快速组队/开始游戏（优先）
     if "开始游戏" in t or "快速组队" in t:
