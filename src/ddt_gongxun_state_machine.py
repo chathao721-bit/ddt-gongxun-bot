@@ -182,7 +182,7 @@ class GongxunStateMachine:
             return
         occ, full = bot.grid_stats(self.win, self.shot)
         btn = bot.opening_button_state(self.shot, self.win)
-        lv1 = bot.read_level1_count(self.shot)
+        lv1 = bot.read_level1_count(self.shot, self.win)
         self.count = bot.read_count_hint(self.shot)
         if self.assume_empty_first:
             self.count = 0
@@ -204,7 +204,7 @@ class GongxunStateMachine:
             self._emit("[FSM] 当前在快速购买页面，直接进入购买流程")
             self._goto(State.BUY, "已在快速购买页")
             return
-        lv1 = bot.read_level1_count(self.shot)
+        lv1 = bot.read_level1_count(self.shot, self.win)
         if lv1 is not None and lv1 <= 0:
             self._emit("[FSM] 1级红包数量为 0，直接购买")
             self._goto(State.BUY, "1级红包为0")

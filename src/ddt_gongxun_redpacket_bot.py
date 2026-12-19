@@ -245,32 +245,6 @@ def op_enum_bind_targets() -> list[dict]:
         except Exception:
             continue
 
-    # 兜底：全局没有 Flash 时，枚举顶级窗口供选择
-    if not out:
-        try:
-            tops = [int(x) for x in op.EnumWindow(0, "", "", 4).split(",") if x]
-        except Exception:
-            tops = []
-        for h in tops:
-            try:
-                title = op.GetWindowTitle(h) or ""
-                cls = op.GetWindowClass(h) or ""
-                r = op.GetWindowRect(h)
-                sz = op.GetClientSize(h)
-                w, hgt = int(sz[0]), int(sz[1])
-                if "功勋红包" in title:
-                    continue
-                if int(r[0]) < -30000 or int(r[1]) < -30000 or w < 20 or hgt < 20:
-                    continue
-                out.append({
-                    "top_hwnd": h, "top_title": title,
-                    "hwnd": h, "cls": cls or "TOP", "title": title,
-                    "left": int(r[0]), "top": int(r[1]), "right": int(r[2]), "bottom": int(r[3]),
-                    "w": w, "h": hgt, "kind": "TOP",
-                })
-            except Exception:
-                continue
-
     def sort_key(t):
         cls_order = _CLS_PRIORITY.get(t["cls"], 99) if t["kind"] == "CHILD" else 100
         return (cls_order, -(t["w"] * t["h"]))
@@ -311,7 +285,8 @@ def enum_bind_targets() -> list[dict]:
             })
             continue
         for c in child_windows(w.hwnd):
-            if c["cls"] in _GAME_SURFACE_CLASSES and c["w"] >= 80 and c["h"] >= 80:
+            is_surface = (c["cls"] in _GAME_SURFACE_CLASSES) or (c["cls"] == "AfxWnd80su" and c["title"] == "Browser")
+            if is_surface and c["w"] >= 80 and c["h"] >= 80:
                 out.append({
                     "top_hwnd": w.hwnd, "top_title": w.title,
                     "hwnd": c["hwnd"], "cls": c["cls"], "title": c["title"],
@@ -1222,13 +1197,14 @@ def do_one_round(win: WinInfo, tpls, stop_event=None, allow_sell_unknown: bool =
     return True
 
 
-def read_level1_count(im: Image.Image) -> int | None:
+def read_level1_count(im: Image.Image, win: WinInfo | None = None) -> int | None:
     """读「1级功勋红包」tab 下面的数量（比如 61 / 0）。读不出返回 None。
 
-    1级 tab 在 (392,361)，数量显示在 tab 正下方约 (383,384)，把该小块放大 OCR。
+    1级 tab 在 (392,361)，数量显示在 tab 正下方约 (383,384)；给 win 时按窗口/弹窗定位换算。
     """
     try:
-        crop = im.crop((358, 372, 408, 398)).resize((200, 104))
+        cx, cy = _sc(win, (383, 384)) if win is not None else (383, 384)
+        crop = im.crop((cx - 25, cy - 12, cx + 25, cy + 14)).resize((200, 104))
         txt = _norm_ocr(ocr_text(crop))
         digits = "".join(ch for ch in txt if ch.isdigit())
         return int(digits) if digits else None
