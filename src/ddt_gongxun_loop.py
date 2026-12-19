@@ -108,12 +108,11 @@ class LoopRunner:
     # ------------------------------------------------------------------
     def _open_backpack(self, shot) -> None:
         c = vision.find_text_center(shot, "背包", nav.NAV_BOX)
-        if c:
-            bot.click_abs(self.win, c[0], c[1] - 24, 0.3)
-            time.sleep(1.0)
-            self.bp_tries = 0
-            return
-        nav.go_home(self.win)
+        if not c:
+            c = (643, 590)   # OCR 偶尔读不出「背包」→ 用实测固定位置兜底
+        bot.click_abs(self.win, c[0], c[1] - 24, 0.3)
+        time.sleep(1.0)
+        self.bp_tries = 0
 
     def _tick_backpack(self, shot) -> None:
         """个人资料面板：找 1级功勋红包 图标 → 打开；没有 → 道具页签 / 回小镇去买。"""
