@@ -301,7 +301,7 @@ class App:
             with contextlib.redirect_stdout(writer):
                 import ddt_gongxun_loop as loop
                 runner = loop.LoopRunner(
-                    it.hwnd, max_rounds=rounds,
+                    it.hwnd, buy_count=buy, max_rounds=rounds,
                     stop_event=it.stop_event,
                     log=lambda msg: self.q.put(("LOG", prefix + msg)),
                     sell_unknown=bool(self.sell_unknown_var.get()),

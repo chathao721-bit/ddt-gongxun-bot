@@ -20,7 +20,7 @@ PACKET_BOX = (538, 143, 868, 348)
 
 
 class LoopRunner:
-    def __init__(self, hwnd: int, *, max_rounds: int = 0, stop_event=None,
+    def __init__(self, hwnd: int, *, buy_count: int = 99, max_rounds: int = 0, stop_event=None,
                  log=None, sell_unknown: bool = True, collect_ji: bool = True,
                  collect_qianghua: bool = True, assume_empty_first: bool = False):
         self.hwnd = hwnd
@@ -30,6 +30,7 @@ class LoopRunner:
         self.sell_unknown = sell_unknown
         self.collect_ji = collect_ji
         self.collect_qianghua = collect_qianghua
+        self.buy_count = buy_count    # 快速购买窗输入的数量
         self.tpls = bot.load_keep_templates()
         self.win = None
         self.rounds_done = 0
@@ -316,10 +317,36 @@ class LoopRunner:
         self._do_open()
 
     def _buy_from_quickbuy(self, shot) -> None:
-        """快速购买窗内买 1 个 1级功勋红包：点购买→確認支付→確定→窗自然关闭。"""
+        """快速购买窗：选数量 → 点购买 → 確認支付 → 確定 → 窗自然关闭。
+
+        数量输入（全后台，不碰前台鼠标焦点）：
+          1) 点数量输入框 (474,332)；
+          2) 剪贴板 Ctrl+A 全选 + Ctrl+V 粘贴（OP SetClipboard + SendPaste）；
+          3) 再补 OP SendString；
+          4) 失败回退原生剪贴板 Ctrl+A/Ctrl+V + SendMessage。
+        """
         win = self.win
-        bot.click_abs(win, 500, 415, 0.3)   # 购买按钮
+        cnt = self.buy_count if hasattr(self, "buy_count") else 99
+        # 1) 点数量输入框
+        bot.click_abs(win, 474, 332, 0.2)
+        time.sleep(0.3)
+        # 2) 全后台输入数量
+        text = str(cnt)
+        try:
+            import op_backend
+            op_backend.bind_background(win.hwnd)
+            op_backend.send_paste_background(win.hwnd, text)
+            time.sleep(0.3)
+            op_backend.send_string_background(win.hwnd, text)
+        except Exception as e:
+            self._log(f"[loop] OP 后台输数量失败({repr(e)})，回退原生方案")
+            bot.input_99_background(win.hwnd)
+            bot.send_text_dm_style(win.hwnd, text)
+        time.sleep(0.4)
+        # 3) 点购买
+        bot.click_abs(win, 500, 415, 0.3)
         time.sleep(1.0)
+        # 4) 確認支付 → 確定
         shot2 = bot.grab(win)
         t = bot._norm_ocr(bot.ocr_text(shot2))
         if "支付" in t:
