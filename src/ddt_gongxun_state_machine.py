@@ -202,14 +202,18 @@ class GongxunStateMachine:
         self._goto(State.ERROR, "不在「开启功勋红包」页面(等待30s后仍不在)")
 
     def _merit_stop_check(self) -> bool:
-        """读「现有功勋」数量：< 1000 → 结束任务(DONE)。返回 True 表示已停。"""
+        """任务结束条件：要开启的 1级红包数量 == 0 且 现有功勋 < 1000 → DONE。"""
         try:
             merit = bot.read_merit(self.shot)
         except Exception:
             merit = None
-        if merit is not None and merit < MERIT_STOP_BELOW:
-            self._emit(f"[FSM] 现有功勋={merit} < {MERIT_STOP_BELOW} -> 本轮开启完，停止任务")
-            self._goto(State.DONE, f"现有功勋 {merit} < {MERIT_STOP_BELOW}，停止")
+        try:
+            zero = bot.level1_count_is_zero(self.shot, self.win)
+        except Exception:
+            zero = None
+        if merit is not None and merit < MERIT_STOP_BELOW and zero:
+            self._emit(f"[FSM] 1级红包数量=0 且 现有功勋={merit} < {MERIT_STOP_BELOW} -> 任务结束")
+            self._goto(State.DONE, f"红包=0 且 现功勋 {merit} < {MERIT_STOP_BELOW}")
             return True
         return False
 

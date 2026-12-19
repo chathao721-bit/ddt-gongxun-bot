@@ -1312,6 +1312,33 @@ def read_level1_count(im: Image.Image, win: WinInfo | None = None) -> int | None
         return None
 
 
+LVL1_ZERO_TPL = PROJECT_ROOT / "assets" / "pics" / "lvl1_count_zero.png"
+
+
+def level1_count_is_zero(im: Image.Image, win: WinInfo | None = None) -> bool | None:
+    """判断 1级功勋红包 tab 下的数量是否为 0。
+
+    那个金色小数字 Windows OCR 读不出 → 用像素掩码与「0」模板比对 (IoU)。
+    返回 True=显示 0, False=非 0, None=比对失败。
+    """
+    try:
+        if win is not None and (win.w != BASE_W or win.h != BASE_H):
+            sx, sy = win.w / BASE_W, win.h / BASE_H
+            box = (int(364 * sx), int(366 * sy), int(386 * sx), int(388 * sy))
+        else:
+            box = (364, 366, 386, 388)
+        cur = np.asarray(im.crop(box).convert("L"), dtype=np.int32) > 150
+        ref = np.asarray(Image.open(LVL1_ZERO_TPL).convert("L"), dtype=np.int32) > 150
+        if cur.shape != ref.shape:
+            return None
+        # 只比上面 15 行（下面几行是亮黄色边框，会干扰 IoU）
+        cur, ref = cur[:15], ref[:15]
+        iou = float((cur & ref).sum()) / max(1, int((cur | ref).sum()))
+        return iou > 0.7
+    except Exception:
+        return None
+
+
 def read_merit(im: Image.Image) -> int | None:
     """读「现有功勋」数量（开启功勋红包窗口左上角 现有功勋 后面那个数字）。
 
