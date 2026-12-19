@@ -1236,10 +1236,15 @@ def wait_settle(win: WinInfo, quiet_s: float = 1.5, timeout_s: float = 120.0,
 
 
 def continuous_checked(win: WinInfo, shot: Image.Image) -> bool:
-    """看「连续开启」复选框里有没有黑色的勾。"""
+    """看「连续开启」复选框是否已勾上：勾上后框会变蓝边+黑色对勾。
+
+    实测：未勾时蓝色像素 0，勾上后蓝色像素 >100 → 用蓝色像素数判断更稳。
+    """
     x, y = _sc(win, PT_CONTINUOUS_CHECK)
-    c = np.asarray(shot.crop((x - 10, y - 10, x + 10, y + 10)).convert("L"))
-    return int((c < 80).sum()) > 10
+    c = np.asarray(shot.crop((x - 13, y - 13, x + 13, y + 13)).convert("RGB")).astype(np.int32)
+    r, g, b = c[:, :, 0], c[:, :, 1], c[:, :, 2]
+    blue = (b > r + 20) & (b > 120)
+    return int(blue.sum()) > 20
 
 
 def do_one_round(win: WinInfo, tpls, stop_event=None, allow_sell_unknown: bool = False) -> bool:
