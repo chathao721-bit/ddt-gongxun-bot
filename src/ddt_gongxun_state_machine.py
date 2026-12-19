@@ -183,6 +183,17 @@ class GongxunStateMachine:
             if kind == "GONGXUN":
                 self._goto(State.CHECK_GRID, "在功勋红包页面")
                 return
+            # 不在功勋红包页：自动导航（背包→道具→找一级功勋红包；没有则商城买）
+            try:
+                import nav
+                self._emit("[FSM] 尝试自动导航到「开启功勋红包」页面…")
+                if nav.nav_to_gongxun(self.win):
+                    self.shot = bot.grab(self.win)
+                    if bot.screen_kind(self.shot)[0] == "GONGXUN":
+                        self._goto(State.CHECK_GRID, "导航成功，在功勋红包页面")
+                        return
+            except Exception as e:
+                self._emit(f"[FSM] 自动导航出错: {repr(e)}")
             time.sleep(1.0)
         self._emit("[FSM] 30秒内未检测到「开启功勋红包」页面，停止")
         self._goto(State.ERROR, "不在「开启功勋红包」页面(等待30s后仍不在)")
