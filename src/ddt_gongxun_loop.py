@@ -227,14 +227,23 @@ class LoopRunner:
         """公会商城：用 buy 标记避免重复购买/死循环。
 
         - buy 标记状态：BUY_WAIT（要买，还没买）→ BUY_DONE（已买，去开红包）→ BUY_FAIL（买不成，结束）
-        - 已买过就不再买：关掉商城回小镇开红包；买 3 次没成功 → 放弃（DONE）
+        - 已买过就不再买：关掉商城 → 打开背包 → 道具 → 打开红包（一条龙），而不是直接跑开启流程
+        - 买 3 次没成功 → 放弃（DONE）
         """
         if self.buy_state == "BUY_WAIT":
             ok = self._buy_in_guild_shop(shot)
             if ok:
                 self.buy_state = "BUY_DONE"
-                self._log("[loop] 购买成功 -> 去背包开红包")
+                self._log("[loop] 购买成功 -> 关商城 → 打开背包找红包")
                 self._close_guild_shop()
+                time.sleep(0.8)
+                # 直接打开背包（此时在公会界面/小镇，底部导航有「背包」）
+                im = bot.grab(self.win)
+                c = (vision.find_icon(im, "nav_backpack", 45, 0.6, nav.NAV_BOX)
+                     or vision.find_text_center(im, "背包", nav.NAV_BOX)
+                     or (643, 566))
+                bot.click_abs(self.win, c[0], c[1] - 24, 0.3)
+                time.sleep(1.0)
                 return
             self.buy_tries += 1
             self._log(f"[loop] 购买第 {self.buy_tries} 次未确认成功")
@@ -245,10 +254,15 @@ class LoopRunner:
             time.sleep(0.6)
             return
         if self.buy_state == "BUY_DONE":
-            # 已买过：关掉商城窗口，回小镇开红包
+            # 已买过但还在商城（可能上一拍没关掉）：关掉商城，打开背包
             self._close_guild_shop()
-            self.buy_state = "BUY_WAIT"
-            self.need_buy = False
+            time.sleep(0.8)
+            im = bot.grab(self.win)
+            c = (vision.find_icon(im, "nav_backpack", 45, 0.6, nav.NAV_BOX)
+                 or vision.find_text_center(im, "背包", nav.NAV_BOX)
+                 or (643, 566))
+            bot.click_abs(self.win, c[0], c[1] - 24, 0.3)
+            time.sleep(1.0)
             return
         # 没有购买任务却进了商城：可能是误入，直接关掉回小镇
         self._close_guild_shop()
