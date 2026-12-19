@@ -198,9 +198,6 @@ class LoopRunner:
         win = self.win
         zero = bot.level1_count_is_zero(shot, win)
         merit = bot.read_merit(shot)
-        # OCR 兜底：page_anchors 读不到 GONGXUN 时用位图锚点判断
-        if zero is False:
-            pass
         if zero:
             if merit is not None and merit < MERIT_STOP_BELOW:
                 self._log(f"[loop] 1级红包数量=0 且 现有功勋={merit} < {MERIT_STOP_BELOW} -> 任务结束")
@@ -209,6 +206,12 @@ class LoopRunner:
             # 数量 0 但功勋还够 → 去公会商城买
             self.need_buy = True
             self._close_gongxun_window()
+            return
+        # 弹出了「快速购买」窗（误点现有功勋/其他入口）→ 先关掉
+        if bot.quickbuy_page(shot):
+            self._log("[loop] 功勋红包页上弹出快速购买窗 -> 关闭")
+            bot.click_abs(win, 675, 175, 0.3)
+            time.sleep(0.6)
             return
         occ, _full = bot.grid_stats(win, shot)
         if occ > 0:
@@ -222,30 +225,49 @@ class LoopRunner:
         time.sleep(0.8)
 
     def _do_open(self) -> None:
-        """勾连续开启 → 等开启按钮可点 → 选1级 → 点开启 → 等开启结束。"""
+        """勾连续开启 → 等开启按钮可点 → 选1级 → 点开启 → 等开启结束。
+
+        连续开启只在「未购买、未开启」时判断/勾选（进到这里的画面应当是
+        空格子+可点击的开启按钮）；过程中弹出快速购买窗就关掉重试。
+        """
         win = self.win
         shot = bot.grab(win)
+        # 任何遮挡（快速购买窗等）都会让勾选/按钮判断失真，先清场
+        if bot.quickbuy_page(shot):
+            self._log("[loop] 开启前检测到快速购买窗 -> 关闭")
+            bot.click_abs(win, 675, 175, 0.3)
+            time.sleep(0.6)
+            shot = bot.grab(win)
+        # 此时是「未购买未开启」状态，才读/勾连续开启
         if not bot.continuous_checked(win, shot):
             self._log("[loop] 连续开启未勾 -> 点勾")
             bot.click(win, bot.PT_CONTINUOUS_CHECK, 0.25)
             time.sleep(0.3)
             shot = bot.grab(win)
+            if bot.quickbuy_page(shot):
+                self._log("[loop] 勾选时弹出快速购买窗 -> 关闭")
+                bot.click_abs(win, 675, 175, 0.3)
+                time.sleep(0.6)
+                shot = bot.grab(win)
         for _ in range(30):
             if bot.opening_button_state(shot, win) == "IDLE":
                 break
             time.sleep(0.35)
             shot = bot.grab(win)
+            if bot.quickbuy_page(shot):
+                self._log("[loop] 等按钮时弹出快速购买窗 -> 关闭")
+                bot.click_abs(win, 675, 175, 0.3)
+                time.sleep(0.6)
+                shot = bot.grab(win)
         pt = bot._sc(win, bot.PT_LV1_TAB)
         ok = False
         for _ in range(3):
             bot.click_abs(win, pt[0], pt[1], 0.3)
             time.sleep(0.5)
             shot = bot.grab(win)
-            # 点 1级 tab 时可能弹出「快速购买」窗（点现有功勋的入口）：
-            #   有红包可开时应关闭它继续；没有红包时应走购买。这里先关掉再选级。
             if bot.quickbuy_page(shot):
                 self._log("[loop] 选级时弹出快速购买窗 -> 关闭后重选")
-                bot.click_abs(win, 675, 175, 0.3)   # 快速购买窗右上角 X
+                bot.click_abs(win, 675, 175, 0.3)
                 time.sleep(0.6)
                 continue
             if bot._selected_level_in_title(shot) == 1:
