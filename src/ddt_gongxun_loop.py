@@ -65,19 +65,36 @@ class LoopRunner:
 
     # ------------------------------------------------------------------
     def tick(self) -> None:
-        """做一步：抓屏 → 判断场景 → 分派。
+        """做一步：抓屏 → 判断场景（OCR锚点+位图锚点）→ 分派。
 
         场景判断有试错机制：连续 UNKNOWN 时按次数升级自救动作
-        （重试→激活→Esc/返回→关面板/窗口），绝不卡死。
+        （重试→激活→返回→关面板/窗口），绝不卡死。
         """
         self.win = bot.background_prepare(self.hwnd)
         shot = bot.grab(self.win)
         scene = vision.page_anchors(shot)
+        # 位图锚点修正（防误判）：
+        # 1) 出现「正在开启」动画位图 → 正在开启中，统一按 OPENING 等待处理；
+        # 2) 出现「开启功勋红包」标题位图 → 其实在功勋红包页（OCR 失败时纠正）。
+        bmp_scene = None
+        if scene not in ("GONGXUN", "OPENING"):
+            bmp_scene, _pt = vision.scene_by_bitmap(shot)
+            if bmp_scene == "OPENING":
+                self._log(f"[loop] 位图锚点修正: {scene} -> OPENING（正在开启动画出现）")
+                scene = "OPENING"
+            elif bmp_scene == "GONGXUN" and scene in ("UNKNOWN", "GAMEHALL", "TOWN", "GUILD", "GUILD_SHOP", "BACKPACK"):
+                self._log(f"[loop] 位图锚点修正: {scene} -> GONGXUN（标题位图出现）")
+                scene = "GONGXUN"
         if scene != self.last_scene:
             self._log(f"[loop] 场景 -> {scene}")
             self.last_scene = scene
             if scene != "UNKNOWN":
                 self.unknown_streak = 0
+
+        # ---- OPENING（正在开启）：只等待，不做其它操作 ----
+        if scene == "OPENING":
+            self._wait_opening()
+            return
 
         # ---- UNKNOWN：场景识别失败，给试错机会，逐级自救 ----
         if scene in ("UNKNOWN", None):

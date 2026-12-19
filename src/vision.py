@@ -125,16 +125,19 @@ def click_icon(win, name: str, tol: int = 45) -> bool:
 # 用户提供的场景位图模板（assets/pics/*.bmp）。
 # 每个模板 = 一个场景的锚点图。用 find_icon（特征投票+灰度相关）在整幅画面里找。
 _SCENE_BITMAPS: dict[str, list[str]] = {
-    "GONGXUN":  ["开启勋章红包"],          # 开启功勋红包窗口标题「开」字
-    "OPENING":  ["正在开启功勋红包"],      # 正在开启时中间的红包动画
-    "GUILD_SHOP": ["公会商城内"],          # 公会商城里的绿宝石坠饰图标
+    # 「开启功勋红包」窗口标题文字（未开启/已开启状态都在）→ GONGXUN 主证据
+    "GONGXUN":  ["开启功勋红包页面", "开启勋章红包"],
+    # 「正在开启」状态下的红包动画特征 → OPENING（开启按钮变灰的辅助证据）
+    "OPENING":  ["正在开启功勋红包"],
+    # 公会商城里的绿宝石坠饰图标 → GUILD_SHOP
+    "GUILD_SHOP": ["公会商城内"],
 }
 
 
 def scene_by_bitmap(im) -> tuple[str, tuple | None]:
     """用位图锚点判断当前场景。返回 (场景名, 锚点位置) 或 (None, None)。
 
-    只覆盖 OCR 锚点覆盖不到/易变的场景；先于/配合 page_anchors 使用。
+    位图锚点比 OCR 稳定，作为 GONGXUN/OPENING/GUILD_SHOP 的主判定证据。
     """
     for scene, names in _SCENE_BITMAPS.items():
         for name in names:
