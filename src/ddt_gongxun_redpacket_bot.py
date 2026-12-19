@@ -452,6 +452,20 @@ def has_overlay_text(im: Image.Image) -> bool:
     return ("继续操作" in t) or ("点击游戏画面" in t)
 
 
+def window_at_point(x: int, y: int) -> tuple[int, int]:
+    """返回屏幕点 (x,y) 下的窗口：优先最小子窗口（游戏画面），其次顶层窗口。"""
+    pt = wt.POINT(x, y)
+    h = user32.WindowFromPoint(pt)
+    top = user32.GetAncestor(h, 2) or h
+    best, best_area = h, 10 ** 9
+    for c in child_windows(top):
+        if c["left"] <= x < c["right"] and c["top"] <= y < c["bottom"]:
+            area = c["w"] * c["h"]
+            if area < best_area:
+                best, best_area = c["hwnd"], area
+    return best, top
+
+
 def click_center_op(hwnd: int) -> None:
     """用 OP 后台点击窗口中心，去掉「点击游戏画面 继续操作」。"""
     wi = win_info_of(hwnd)

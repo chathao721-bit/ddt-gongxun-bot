@@ -70,6 +70,7 @@ class App:
 
         self._build_ui()
         self.root.after(100, self._poll)
+        self.root.after(2500, self._preview_tick)
         self._log("多开脚本启动。先「刷新窗口列表」→ 选中候选窗口 →「添加实例」→「全部开始」。")
         self._refresh_targets(silent=True)
 
@@ -129,6 +130,19 @@ class App:
                   font=("Microsoft YaHei", 9)).pack(side="left", padx=3)
         tk.Button(rbtns, text="删除选中", command=self._remove_selected, font=("Microsoft YaHei", 9)).pack(side="left", padx=3)
         tk.Button(rbtns, text="截图自检(选中)", command=self._dry_run_selected, font=("Microsoft YaHei", 9)).pack(side="left", padx=3)
+        tk.Button(rbtns, text="✛ 十字获取窗口", command=self._start_crosshair, font=("Microsoft YaHei", 9)).pack(side="left", padx=3)
+
+        # 选中实例的实时画面
+        prev = tk.LabelFrame(right, text=" 选中实例实时画面 ", padx=4, pady=4,
+                             font=("Microsoft YaHei", 9, "bold"))
+        prev.pack(fill="both", expand=True, pady=(6, 0))
+        self.preview_img_tk = None
+        self.preview_label = tk.Label(prev, bg="#0d0d0d", fg="#888", text="（选中右侧实例后显示画面）",
+                                      font=("Microsoft YaHei", 9), anchor="nw")
+        self.preview_label.pack(fill="both", expand=True)
+        self.preview_info = tk.StringVar(value="")
+        tk.Label(prev, textvariable=self.preview_info, fg="#c9d8e8", font=("Microsoft YaHei", 9),
+                 anchor="w").pack(fill="x")
 
         # 日志台
         lf = tk.LabelFrame(self.root, text=" 日志输出台 ", padx=4, pady=4, font=("Microsoft YaHei", 10, "bold"))
@@ -289,10 +303,65 @@ class App:
             rec.save(bot.OUT_DIR / f"bot_dryrun_recognized_{it.idx}.png")
             kind, score = bot.screen_kind(shot)
             occ, full = bot.grid_stats(win, shot)
-            lv1 = bot.read_level1_count(shot)
+            lv1 = bot.read_level1_count(shot, win)
             self._log(f"实例#{it.idx} 自检: {kind}({round(score,2)}) 1级数量={lv1} 格 {occ}/{bot.GRID_COLS*bot.GRID_ROWS} 已满={full} 绿框={keep_n} 红框={unk_n}", "OK")
         except BaseException as e:
             self._log(f"实例#{it.idx} 自检失败: {repr(e)}", "ERROR")
+
+    # ---------------- 实时画面 / 十字取窗 ----------------
+    def _update_preview(self):
+        it = self._selected_instance()
+        if not it:
+            self.preview_label.configure(image="", text="（选中右侧实例后显示画面）")
+            self.preview_info.set("")
+            return
+        try:
+            win = bot.win_info_of(it.hwnd)
+            im = bot.grab(win)
+            im, keep_n, unk_n = bot.annotate_detected(im, win, self.tpls)
+            im.thumbnail((420, 240))
+            self.preview_img_tk = ImageTk.PhotoImage(im)
+            self.preview_label.configure(image=self.preview_img_tk, text="")
+            self.preview_info.set(f"实例#{it.idx} hwnd={it.hwnd} {win.w}x{win.h}  绿框={keep_n} 红框={unk_n}")
+        except Exception as e:
+            self.preview_label.configure(image="", text="取不到画面\n" + str(e)[:80])
+            self.preview_info.set(f"hwnd={it.hwnd} 取图失败")
+
+    def _preview_tick(self):
+        self._update_preview()
+        self.root.after(2500, self._preview_tick)
+
+    def _start_crosshair(self):
+        self._log("十字取窗：把鼠标移到游戏画面上，点一下左键获取窗口句柄（Esc 取消）。", "OK")
+        ov = tk.Toplevel(self.root)
+        ov.overrideredirect(True)
+        ov.attributes("-topmost", True)
+        ov.attributes("-alpha", 0.01)   # 几乎透明，但能捕获点击
+        ov.geometry(f"{self.root.winfo_screenwidth()}x{self.root.winfo_screenheight()}+0+0")
+        ov.configure(cursor="tcross", bg="black")
+        ov.lift()
+        ov.focus_force()
+
+        def on_click(e):
+            x, y = e.x_root, e.y_root
+            ov.destroy()
+            self.root.after(180, lambda: self._crosshair_pick(x, y))
+        ov.bind("<Button-1>", on_click)
+        ov.bind("<Escape>", lambda e: ov.destroy())
+
+    def _crosshair_pick(self, x, y):
+        try:
+            hwnd, top = bot.window_at_point(x, y)
+            win = bot.win_info_of(hwnd)
+            cls = bot._class_name(hwnd)
+            title = bot.win_info_of(top).title if top else ""
+            it = Instance(idx=self._next_idx, hwnd=hwnd, title=title or cls)
+            self._next_idx += 1
+            self.instances.append(it)
+            self._render_instances()
+            self._log(f"十字取窗: hwnd={hwnd} 类={cls} {win.w}x{win.h} 顶层={title[:30]} 已添加为实例#{it.idx}", "OK")
+        except BaseException as e:
+            self._log("十字取窗失败: " + repr(e), "ERROR")
 
 
 def main():
