@@ -115,24 +115,35 @@ class LoopRunner:
         self.bp_tries = 0
 
     def _tick_backpack(self, shot) -> None:
-        """个人资料面板：找 1级功勋红包 图标 → 打开；没有 → 道具页签 / 回小镇去买。"""
+        """个人资料面板：先切到「道具」页签 → 找 1级功勋红包 图标 → 打开；没有 → 回小镇去买。"""
+        # 进 BACKPACK 第一拍先点「道具」页签（装备页会误匹配到别的图标）
+        if self.bp_tries == 0:
+            nav.send_click(self.win, 885, 347)
+            time.sleep(0.8)
+            self.bp_tries = 1
+            return
         pt = vision.find_icon(shot, "一级功勋红包", 45, 0.6, (540, 140, 800, 345))
         if pt:
             nav.send_click(self.win, pt[0], pt[1])
             time.sleep(0.8)
             nav.send_click(self.win, pt[0] + 39, pt[1] + 13)   # 菜单「打开」
             time.sleep(1.2)
+            self.bp_tries = 0
             return
-        # 没看到红包：先尝试点「道具」页签（可能还在装备页）
         self.bp_tries += 1
-        if self.bp_tries <= 2:
+        if self.bp_tries <= 3:
             nav.send_click(self.win, 885, 347)
             time.sleep(0.8)
             return
-        # 道具页也没有红包 → 回小镇（need_buy 去公会商城买）
+        # 道具页也没有红包 → 关背包面板，回小镇（need_buy 去公会商城买）
         self.bp_tries = 0
         self.need_buy = True
-        nav.go_home(self.win)
+        self._close_backpack()
+
+    def _close_backpack(self) -> None:
+        """点个人资料面板右上角 X 关闭面板。"""
+        bot.click_abs(self.win, 915, 42, 0.3)
+        time.sleep(0.8)
 
     def _tick_guild_shop(self, shot) -> None:
         """公会商城：买 1 个 1级功勋红包，然后回小镇。"""
