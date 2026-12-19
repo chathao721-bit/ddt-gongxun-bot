@@ -90,7 +90,9 @@ class LoopRunner:
             return
         if scene == "TOWN":
             if self.need_buy:
-                c = vision.find_text_center(shot, "公会俱乐部", nav.TOWN_BOX)
+                # 位图找「公会俱乐部」建筑，OCR 读不出时兜底
+                c = vision.find_icon(shot, "guild_club", 45, 0.6) or \
+                    vision.find_text_center(shot, "公会俱乐部", nav.TOWN_BOX)
                 if c:
                     bot.click_abs(self.win, c[0], c[1] + 40, 0.3)
                     time.sleep(1.2)
@@ -98,7 +100,9 @@ class LoopRunner:
             self._open_backpack(shot)
             return
         if scene == "GAMEHALL":
-            c = vision.find_text_center(shot, "返回", nav.NAV_BOX)
+            # 位图找「返回」按钮，OCR 兜底
+            c = vision.find_icon(shot, "nav_back", 45, 0.6, nav.NAV_BOX) or \
+                vision.find_text_center(shot, "返回", nav.NAV_BOX)
             if c:
                 bot.click_abs(self.win, c[0], c[1] - 24, 0.3)
                 time.sleep(1.0)
@@ -110,9 +114,11 @@ class LoopRunner:
 
     # ------------------------------------------------------------------
     def _open_backpack(self, shot) -> None:
-        c = vision.find_text_center(shot, "背包", nav.NAV_BOX)
-        if not c:
-            c = (643, 590)   # OCR 偶尔读不出「背包」→ 用实测固定位置兜底
+        # 位图优先（两个模板都试：不同界面背景下的背包按钮），OCR 兜底，最后固定坐标
+        c = (vision.find_icon(shot, "nav_backpack", 45, 0.6, nav.NAV_BOX)
+             or vision.find_icon(shot, "nav_backpack2", 45, 0.6, nav.NAV_BOX)
+             or vision.find_text_center(shot, "背包", nav.NAV_BOX)
+             or (643, 590))   # OCR 偶尔读不出「背包」→ 用实测固定位置兜底
         bot.click_abs(self.win, c[0], c[1] - 24, 0.3)
         time.sleep(1.0)
         self.bp_tries = 0
@@ -176,7 +182,12 @@ class LoopRunner:
         shot = bot.grab(win)
         t = bot._norm_ocr(bot.ocr_text(shot))
         if "支付" in t:
-            bot.click_abs(win, 432, 335, 0.3)    # 「确定」
+            # 位图找「確定」按钮，OCR 兜底，最后固定坐标
+            c2 = (vision.find_icon(shot, "btn_confirm", 45, 0.6, (380, 260, 640, 400))
+                  or vision.find_text_center(shot, "確定", box=(380, 260, 640, 400))
+                  or vision.find_text_center(shot, "确定", box=(380, 260, 640, 400))
+                  or (432, 335))
+            bot.click_abs(win, c2[0], c2[1], 0.3)
             time.sleep(1.0)
             return True
         return False

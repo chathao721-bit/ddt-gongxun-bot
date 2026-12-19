@@ -96,9 +96,11 @@ def go_home(win, max_steps: int = 8) -> bool:
             bot.click_center_op(win.hwnd)
             time.sleep(0.6)
             continue
+        # 位图找「返回/退出」按钮优先，OCR 兜底
         clicked = False
-        for key in ("返回", "退出"):
-            c = vision.find_text_center(im, key)
+        for name in ("nav_back", "退出"):
+            c = (vision.find_icon(im, name, 45, 0.6, nav.NAV_BOX)
+                 or vision.find_text_center(im, name, nav.NAV_BOX))
             if c:
                 op_backend.click_background(win.hwnd, c[0], c[1] - 24)
                 clicked = True
@@ -116,7 +118,12 @@ def _goto_backpack(win) -> bool:
         pg = vision.page_anchors(im)
         if pg == "BACKPACK":
             return True
-        if _click_text(win, im, "背包", dy=-24):
+        # 位图优先，OCR 兜底
+        c = (vision.find_icon(im, "nav_backpack", 45, 0.6, nav.NAV_BOX)
+             or vision.find_icon(im, "nav_backpack2", 45, 0.6, nav.NAV_BOX)
+             or vision.find_text_center(im, "背包", nav.NAV_BOX))
+        if c:
+            op_backend.click_background(win.hwnd, c[0], c[1] - 24)
             time.sleep(1.0)
             return True
         _click_text(win, im, "返回", dy=-24) or _click_text(win, im, "退出", dy=-24)
@@ -132,7 +139,9 @@ def _goto_guild_shop(win) -> bool:
         if pg == "GUILD_SHOP":
             return True
         if pg == "TOWN":
-            c = vision.find_text_center(im, "公会俱乐部", TOWN_BOX)
+            # 位图找「公会俱乐部」建筑，OCR 兜底
+            c = (vision.find_icon(im, "guild_club", 45, 0.6)
+                 or vision.find_text_center(im, "公会俱乐部", TOWN_BOX))
             if c:
                 op_backend.click_background(win.hwnd, c[0], c[1] + 40)   # 建筑在文字下方
                 time.sleep(1.2)
