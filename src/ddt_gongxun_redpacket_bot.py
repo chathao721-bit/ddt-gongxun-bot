@@ -526,6 +526,22 @@ def window_at_point(x: int, y: int) -> tuple[int, int]:
     return best, top
 
 
+def activate_game(hwnd: int) -> None:
+    """激活游戏窗口（用窗口句柄函数，不模拟点击）。
+
+    顺序：先试 OP SetWindowState(1)（大漠同款激活），
+    失败/无效再用原生 SetForegroundWindow 兜底。
+    """
+    try:
+        import op_backend
+        if op_backend.activate_window(hwnd):
+            return
+    except Exception:
+        pass
+    top = user32.GetAncestor(hwnd, 2) or hwnd
+    user32.SetForegroundWindow(top)
+
+
 def click_center_op(hwnd: int) -> None:
     """用 OP 后台点击窗口中心，去掉「点击游戏画面 继续操作」。"""
     wi = win_info_of(hwnd)

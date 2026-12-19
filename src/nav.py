@@ -76,7 +76,7 @@ def _click_text(win, im, target: str, dy: int = -24, box=NAV_BOX) -> bool:
 def _activate(win):
     im = _grab(win)
     if any(k in bot._norm_ocr(bot.ocr_text(im)) for k in ("继续操作", "点击游戏画面")):
-        bot.click_center_op(win.hwnd)
+        bot.activate_game(win.hwnd)
         time.sleep(0.6)
 
 

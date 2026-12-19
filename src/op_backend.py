@@ -34,6 +34,21 @@ def bind_background(hwnd: int) -> int:
     return op.BindWindow(hwnd, "gdi", "windows", "windows", 0)
 
 
+def activate_window(hwnd: int) -> int:
+    """激活窗口到前台（OP SetWindowState flag=1，等价大漠 SetWindowState）。
+
+    与点击遮罩不同：这是真正的窗口激活，不依赖模拟点击。
+    """
+    op = get_op()
+    return op.SetWindowState(hwnd, 1)
+
+
+def restore_window(hwnd: int) -> int:
+    """恢复最小化的窗口（不激活）。"""
+    op = get_op()
+    return op.SetWindowState(hwnd, 2)
+
+
 def click_background(hwnd: int, x: int, y: int) -> int:
     """OP 后台点击（绑定窗口客户区坐标），用于去掉「点击继续」遮罩等。"""
     bind_background(hwnd)

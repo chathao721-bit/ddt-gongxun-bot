@@ -70,7 +70,7 @@ class LoopRunner:
             self.last_scene = scene
 
         if scene == "OVERLAY":
-            bot.click_center_op(self.hwnd)
+            bot.activate_game(self.hwnd)
             time.sleep(0.5)
             return
         if scene == "GONGXUN":
