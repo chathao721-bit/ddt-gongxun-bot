@@ -214,6 +214,44 @@ def child_windows(top_hwnd: int) -> list[dict]:
     return arr
 
 
+def enum_flash_windows() -> list[dict]:
+    """全局遍历所有顶层+子窗口，按类名 MacromediaFlashPlayerActiveX 收集 Flash 画面窗口。
+
+    不依赖窗口标题（账号窗口标题可能为空），直接按 Flash 类名找。
+    """
+    out: list[dict] = []
+    seen: set[int] = set()
+    proc = ctypes.WINFUNCTYPE(ctypes.c_bool, wt.HWND, wt.LPARAM)
+
+    def visit(h):
+        if h and h not in seen and _class_name(h) == "MacromediaFlashPlayerActiveX":
+            seen.add(h)
+            r = wt.RECT()
+            user32.GetWindowRect(h, ctypes.byref(r))
+            out.append({
+                "hwnd": h, "cls": "MacromediaFlashPlayerActiveX",
+                "left": r.left, "top": r.top, "right": r.right, "bottom": r.bottom,
+                "w": r.right - r.left, "h": r.bottom - r.top,
+            })
+        return True
+
+    child_cb = proc(lambda c, _l: visit(c))
+
+    def top_cb(h, _l):
+        visit(h)
+        try:
+            user32.EnumChildWindows(h, child_cb, 0)
+        except Exception:
+            pass
+        return True
+
+    try:
+        user32.EnumWindows(proc(top_cb), 0)
+    except Exception:
+        pass
+    return out
+
+
 def op_enum_bind_targets() -> list[dict]:
     """用 OP 插件全局查找游戏窗口：
     直接按类名 `MacromediaFlashPlayerActiveX` 全局枚举 Flash 子窗口（不限顶级窗口），
@@ -261,6 +299,27 @@ def enum_bind_targets() -> list[dict]:
     - 最后补一条顶层窗口本身。
     排序：Flash > IE_Server > DocObject > Embedding > 顶层；同类型面积大的在前。
     """
+    # 1) 全局按 Flash 类名遍历找游戏画面（最可靠，不依赖标题）
+    flash = enum_flash_windows()
+    if flash:
+        out = []
+        for f in flash:
+            top = user32.GetAncestor(f["hwnd"], 2) or f["hwnd"]
+            title = ""
+            n = user32.GetWindowTextLengthW(top)
+            if n:
+                buf = ctypes.create_unicode_buffer(n + 1)
+                user32.GetWindowTextW(top, buf, n + 1)
+                title = buf.value
+            out.append({
+                "top_hwnd": top, "top_title": title,
+                "hwnd": f["hwnd"], "cls": "MacromediaFlashPlayerActiveX", "title": "",
+                "left": f["left"], "top": f["top"], "right": f["right"], "bottom": f["bottom"],
+                "w": f["w"], "h": f["h"], "kind": "CHILD",
+            })
+        out.sort(key=lambda t: -(t["w"] * t["h"]))
+        return out
+
     out_op = op_enum_bind_targets()
     if out_op:
         return out_op
