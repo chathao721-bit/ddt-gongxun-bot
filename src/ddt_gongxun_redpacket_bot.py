@@ -343,8 +343,9 @@ def wake_window(hwnd: int, click_center: bool = True) -> WinInfo:
             user32.ShowWindow(hh, 9)   # SW_RESTORE
     top = chain[-1] if chain else hwnd
     user32.ShowWindow(top, 5)       # SW_SHOW
+    user32.SetActiveWindow(top)     # 尝试激活（对跨进程窗口效果有限）
     user32.SetWindowPos(top, -1, 0, 0, 0, 0, 0x0003)  # HWND_TOPMOST | NOMOVE | NOSIZE
-    user32.SetForegroundWindow(top)
+    user32.SetForegroundWindow(top) # 真正跨进程置前激活
     user32.BringWindowToTop(top)
     time.sleep(0.15)
     user32.SetWindowPos(top, -2, 0, 0, 0, 0, 0x0003)  # NOTOPMOST
@@ -1334,6 +1335,7 @@ def type_text_foreground(hwnd: int, text: str) -> None:
     if user32.IsIconic(top):
         user32.ShowWindow(top, 9)   # SW_RESTORE
     user32.ShowWindow(top, 5)       # SW_SHOW
+    user32.SetActiveWindow(top)
     user32.SetForegroundWindow(top)
     time.sleep(0.25)
     for ch in text:
