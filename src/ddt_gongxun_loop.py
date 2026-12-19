@@ -193,17 +193,21 @@ class LoopRunner:
             return
         pt = vision.find_icon(shot, "一级功勋红包", 45, 0.6, PACKET_BOX, min_corr=0.55)
         if pt:
+            # 点红包 → 右键菜单出现 → 点菜单第一项「打开」（图标中心右下）
             nav.send_click(self.win, pt[0], pt[1])
             time.sleep(0.8)
-            nav.send_click(self.win, pt[0] + 39, pt[1] + 13)   # 菜单「打开」
+            nav.send_click(self.win, pt[0] + 39, pt[1] + 13)
             time.sleep(1.2)
             shot2 = bot.grab(self.win)
-            if vision.page_anchors(shot2) == "GONGXUN":
+            # 验证：进了 GONGXUN 或者画面出现「开启功勋红包」位图锚点
+            if vision.page_anchors(shot2) == "GONGXUN" or vision.scene_by_bitmap(shot2)[0] == "GONGXUN":
+                self._log(f"[loop] 红包已打开 -> 进入开启功勋红包页")
                 self.bp_tries = 0
                 return
-            # 点了没进「开启功勋红包」= 误匹配（包里其实没有红包）
+            # 没进：可能点到了菜单外/浮窗挡住，重试（不清 bp_tries，保留次数累计）
         self.bp_tries += 1
-        if self.bp_tries <= 3:
+        if self.bp_tries <= 4:
+            # 重试：再点一次道具页签（顺便关掉误弹的浮窗），再找红包
             nav.send_click(self.win, 885, 347)
             time.sleep(0.8)
             return
