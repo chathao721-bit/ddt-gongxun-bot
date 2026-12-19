@@ -1339,6 +1339,16 @@ def level1_count_is_zero(im: Image.Image, win: WinInfo | None = None) -> bool | 
         return None
 
 
+def read_merit_panel(im: Image.Image) -> int | None:
+    """读「个人资料」面板上的「功勋 xxx」（背包/道具页时没有开启功勋红包窗口可读）。"""
+    try:
+        txt = _norm_ocr(ocr_text(im, (360, 160, 480, 200)))
+        digits = "".join(ch for ch in txt if ch.isdigit())
+        return int(digits) if digits else None
+    except Exception:
+        return None
+
+
 def read_merit(im: Image.Image) -> int | None:
     """读「现有功勋」数量（开启功勋红包窗口左上角 现有功勋 后面那个数字）。
 

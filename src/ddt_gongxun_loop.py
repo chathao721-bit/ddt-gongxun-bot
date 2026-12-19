@@ -138,8 +138,13 @@ class LoopRunner:
             nav.send_click(self.win, 885, 347)
             time.sleep(0.8)
             return
-        # 道具页也没有红包 → 关背包面板，回小镇（need_buy 去公会商城买）
+        # 道具页也没有红包 → 看功勋：<1000 → 任务结束；否则去公会商城买
         self.bp_tries = 0
+        m = bot.read_merit_panel(shot)
+        if m is not None and m < MERIT_STOP_BELOW:
+            self._log(f"[loop] 背包无红包 且 功勋={m} < {MERIT_STOP_BELOW} -> 任务结束")
+            self.result = "DONE"
+            return
         self.need_buy = True
         self._close_backpack()
 
