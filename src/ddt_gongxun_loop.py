@@ -126,8 +126,8 @@ class LoopRunner:
             self._tick_guild_shop(shot)
             return
         if scene == "GUILD":
-            # 公会界面：从右侧「公会商城」图标进入商城买/开红包
-            if vision.click_icon(self.win, "公会商城"):
+            # 公会界面：右侧「公会商城」入口图标（右下按钮区）
+            if vision.click_icon_box(self.win, "公会商城", (540, 400, 1000, 600)):
                 time.sleep(1.0)
                 return
             # 找不到图标：点返回回主页重来

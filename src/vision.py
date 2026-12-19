@@ -105,8 +105,24 @@ def find_icon(im, name: str, tol: int = 45, min_ratio: float = 0.6, box=None, mi
     return None
 
 
+def click_icon_box(win, name: str, tol: int = 45, box=None, min_corr: float = 0.0) -> bool:
+    """在限定区域找图标并后台 SendMessage 双击。"""
+    im = bot.grab(win)
+    pt = find_icon(im, name, tol, box=box, min_corr=min_corr)
+    if pt:
+        lp = (int(pt[1]) << 16) | (int(pt[0]) & 0xFFFF)
+        for _ in range(2):
+            bot.user32.SendMessageW(win.hwnd, 0x0200, 0, lp)
+            bot.user32.SendMessageW(win.hwnd, 0x0201, 1, lp)
+            bot.user32.SendMessageW(win.hwnd, 0x0202, 0, lp)
+            time.sleep(0.12)
+        time.sleep(1.0)
+        return True
+    return False
+
+
 def click_icon(win, name: str, tol: int = 45) -> bool:
-    """找到图标并后台 SendMessage 双击（公会商城图标实测需双击，SendMessage 可生效）。"""
+    """找到图标并后台 SendMessage 双击（不限区域，旧接口保留）。"""
     im = bot.grab(win)
     pt = find_icon(im, name, tol)
     if pt:
@@ -123,14 +139,16 @@ def click_icon(win, name: str, tol: int = 45) -> bool:
 
 # ---------------- 位图场景判定 ----------------
 # 用户提供的场景位图模板（assets/pics/*.bmp）。
-# 每个模板 = 一个场景的锚点图。用 find_icon（特征投票+灰度相关）在整幅画面里找。
-_SCENE_BITMAPS: dict[str, list[str]] = {
-    # 「开启功勋红包」窗口标题文字（未开启/已开启状态都在）→ GONGXUN 主证据
-    "GONGXUN":  ["开启功勋红包页面", "开启勋章红包"],
-    # 「正在开启」状态下的红包动画特征 → OPENING（开启按钮变灰的辅助证据）
-    "OPENING":  ["正在开启功勋红包"],
-    # 公会商城里的绿宝石坠饰图标 → GUILD_SHOP
-    "GUILD_SHOP": ["公会商城内"],
+# 每个模板 = 一个场景的锚点图。用 find_icon（特征投票+灰度相关）找。
+# BOX 限定每张位图可能出现的区域（提高准确度+效率）：
+_SCENE_BITMAPS: dict[str, list[tuple[str, tuple | None]]] = {
+    # 「开启功勋红包」窗口标题文字 → GONGXUN 主证据（标题在窗口左上角）
+    "GONGXUN": [("开启功勋红包页面", (0, 30, 300, 90)),
+                ("开启勋章红包", (0, 30, 300, 90))],
+    # 「正在开启」状态下的红包动画特征 → OPENING（动画在画面中央）
+    "OPENING": [("正在开启功勋红包", (350, 230, 650, 420))],
+    # 公会商城里的绿宝石坠饰图标 → GUILD_SHOP（图标在商城列表第一行）
+    "GUILD_SHOP": [("公会商城内", (180, 130, 480, 260))],
 }
 
 
@@ -138,10 +156,11 @@ def scene_by_bitmap(im) -> tuple[str, tuple | None]:
     """用位图锚点判断当前场景。返回 (场景名, 锚点位置) 或 (None, None)。
 
     位图锚点比 OCR 稳定，作为 GONGXUN/OPENING/GUILD_SHOP 的主判定证据。
+    每张位图只在它可能出现的区域(BOX)内查找。
     """
-    for scene, names in _SCENE_BITMAPS.items():
-        for name in names:
-            pt = find_icon(im, name, tol=45, min_ratio=0.6, min_corr=0.5)
+    for scene, entries in _SCENE_BITMAPS.items():
+        for name, box in entries:
+            pt = find_icon(im, name, tol=45, min_ratio=0.6, box=box, min_corr=0.5)
             if pt:
                 return scene, pt
     return None, None

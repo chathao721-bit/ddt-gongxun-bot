@@ -147,9 +147,9 @@ def _goto_guild_shop(win) -> bool:
                 time.sleep(1.2)
                 continue
         if pg == "GUILD":
-            # 位图（特征几何投票）找「公会商城」图标并双击进入
-            if vision.click_icon(win, "公会商城"):
-                time.sleep(1.2)
+            # 公会页「公会商城」入口图标在右下按钮区
+            if vision.click_icon_box(win, "公会商城", (540, 400, 1000, 600)):
+                time.sleep(1.0)
                 continue
             _click_text(win, im, "公会商城", dy=8)
             continue
