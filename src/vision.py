@@ -6,6 +6,12 @@
 """
 from __future__ import annotations
 
+import time
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
 import ddt_gongxun_redpacket_bot as bot
 import op_backend
 
@@ -14,6 +20,62 @@ PIC_DIR = bot.PROJECT_ROOT / "assets" / "pics"
 
 def pic_path(name: str) -> str:
     return str(PIC_DIR / f"{name}.bmp")
+
+
+# 位图特征缓存：name -> (icon_w, icon_h, [(fx,fy,(r,g,b)),...])
+_PIC_FEATS: dict[str, tuple] = {}
+
+
+def _pic_feats(name: str):
+    if name not in _PIC_FEATS:
+        p = PIC_DIR / f"{name}.png"
+        if not p.exists():
+            p = PIC_DIR / f"{name}.bmp"
+        im = Image.open(p).convert("RGB")
+        feats = bot._build_feature_map(Path(str(p)), gx=5, gy=4)
+        _PIC_FEATS[name] = (im.size[0], im.size[1], feats)
+    return _PIC_FEATS[name]
+
+
+def find_icon(im, name: str, tol: int = 45, min_ratio: float = 0.6):
+    """几何投票找图：特征点颜色匹配 + 位置一致性投票，返回图标中心 (x,y) 或 None。
+
+    比 OP FindPic 可控（纯 numpy），UI 图标固定大小、缩放 1.0 时非常稳。
+    """
+    iw, ih, feats = _pic_feats(name)
+    if not feats:
+        return None
+    a = np.asarray(im.convert("RGB"), dtype=np.int32)
+    H, W = a.shape[:2]
+    votes: dict[tuple, int] = {}
+    for fx, fy, (r, g, b) in feats:
+        ox_t = int(fx * (iw - 1)); oy_t = int(fy * (ih - 1))
+        diff = np.abs(a - np.array([r, g, b])).max(axis=2)
+        ys, xs = np.where(diff <= tol)
+        for y, x in zip(ys.tolist(), xs.tolist()):
+            key = ((x - ox_t) // 3, (y - oy_t) // 3)
+            votes[key] = votes.get(key, 0) + 1
+    if not votes:
+        return None
+    (bx, by), cnt = max(votes.items(), key=lambda kv: kv[1])
+    if cnt < len(feats) * min_ratio:
+        return None
+    # 命中的图标中心
+    cx = bx * 3 + iw // 2
+    cy = by * 3 + ih // 2
+    if 0 <= cx < W and 0 <= cy < H:
+        return (cx, cy)
+    return None
+
+
+def click_icon(win, name: str, tol: int = 45) -> bool:
+    im = bot.grab(win)
+    pt = find_icon(im, name, tol)
+    if pt:
+        op_backend.click_background(win.hwnd, pt[0], pt[1])
+        time.sleep(1.0)
+        return True
+    return False
 
 
 def find_pic(win, name: str, sim: float = 0.9):
@@ -79,7 +141,7 @@ def page_anchors(im) -> str:
         return "OVERLAY"
     if bot.screen_kind(im)[0] == "GONGXUN":
         return "GONGXUN"
-    if "公会商店" in t:
+    if "公会商店" in t or "公会商城" in t:
         return "GUILD_SHOP"
     if "道具" in t and "背包" in t:
         return "BACKPACK"

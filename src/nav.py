@@ -93,14 +93,15 @@ def _goto_guild_shop(win) -> bool:
                 time.sleep(1.2)
                 continue
         if pg == "GUILD":
-            # 先用位图找「公会商城」图标
-            if vision.click_pic(win, "公会商城", 0.8):
-                time.sleep(1.0)
+            # 位图（特征几何投票）找「公会商城」图标并双击进入
+            if vision.click_icon(win, "公会商城"):
+                time.sleep(1.2)
                 continue
-            if _click_text(win, im, "公会商城", dy=8):
-                continue
-            # 公会商店入口没文字时，点「公会公告/公会事件」旁边的页签区兜底
-            _click_text(win, im, "公会事件", dy=8) or _click_text(win, im, "公会公告", dy=8)
+            _click_text(win, im, "公会商城", dy=8)
+            continue
+        if pg == "GUILD_SHOP":
+            buy_guild_shop_lv1(win)
+            time.sleep(1.0)
             continue
         _click_text(win, im, "返回", dy=-24) or _click_text(win, im, "退出", dy=-24)
         time.sleep(0.4)
@@ -136,6 +137,28 @@ def go_home(win, max_steps: int = 8) -> bool:
             op_backend.get_op().KeyPress(27)   # Esc
             time.sleep(1.0)
     return vision.page_anchors(_grab(win)) == "TOWN"
+
+
+def buy_guild_shop_lv1(win) -> None:
+    """在公会商城里买 1 个 1级功勋红包：
+    1) 点 LV1 页签；2) 找「购买」按钮点；3) 有确认就点确认。
+    目前 LV 页签/购买按钮 OCR 读不全，先用文字定位 + 兜底坐标。
+    """
+    im = _grab(win)
+    _click_text(win, im, "LV1", dy=0) or _click_text(win, im, "1", dy=0)
+    time.sleep(0.6)
+    im = _grab(win)
+    c = vision.find_text_center(im, "购买") or vision.find_text_center(im, "购")
+    if c:
+        op_backend.click_background(win.hwnd, c[0], c[1])
+        time.sleep(1.0)
+    im = _grab(win)
+    for key in ("确认", "确定", "是"):
+        c = vision.find_text_center(im, key)
+        if c:
+            op_backend.click_background(win.hwnd, c[0], c[1])
+            time.sleep(0.8)
+            break
 
 
 def nav_to_gongxun(win, buy: bool = True, max_steps: int = 30) -> bool:
@@ -174,9 +197,8 @@ def nav_to_gongxun(win, buy: bool = True, max_steps: int = 30) -> bool:
         # 1) 开背包 → 道具 → 找红包
         if _goto_backpack(win):
             continue
-        # 2) 没红包：公会俱乐部 → 公会商店 → 购买 1 个 1级功勋红包
+        # 2) 没红包：公会俱乐部 → 公会商城 → 买 1 个 1级功勋红包（_goto_guild_shop 内已处理购买）
         if buy and _goto_guild_shop(win):
-            bot.do_buy(win, 1)
             time.sleep(1.0)
             continue
         _click_text(win, im, "返回", dy=-24) or _click_text(win, im, "退出", dy=-24)
