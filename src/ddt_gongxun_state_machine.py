@@ -231,12 +231,20 @@ class GongxunStateMachine:
         occ, full = bot.grid_stats(self.win, self.shot)
         btn = bot.opening_button_state(self.shot, self.win)
         lv1 = bot.read_level1_count(self.shot, self.win)
+        zero = bot.level1_count_is_zero(self.shot, self.win)
         self.count = bot.read_count_hint(self.shot)
         if self.assume_empty_first:
             self.count = 0
             self.assume_empty_first = False
-        self._emit(f"[FSM] 1级红包数量={lv1} 奖励格占用 {occ}/{bot.GRID_COLS*bot.GRID_ROWS} 已满={full} 开启按钮={btn}")
-        if lv1 is not None and lv1 <= 0:
+        self._emit(f"[FSM] 1级红包数量={lv1} 数量0={zero} 奖励格占用 {occ}/{bot.GRID_COLS*bot.GRID_ROWS} 已满={full} 开启按钮={btn}")
+        if zero is True:
+            merit = bot.read_merit(self.shot)
+            if merit is not None and merit < MERIT_STOP_BELOW:
+                self._emit(f"[FSM] 1级红包数量=0 且 现有功勋={merit} < {MERIT_STOP_BELOW} -> 任务结束")
+                self._goto(State.DONE, f"红包=0 且 现功勋 {merit} < {MERIT_STOP_BELOW}")
+            else:
+                self._goto(State.BUY, "1级红包数量为 0 -> 购买")
+        elif lv1 is not None and lv1 <= 0:
             self._goto(State.BUY, "1级红包数量为 0 -> 购买")
         elif btn == "OPENING":
             self._goto(State.WAIT_OPENING, "开启按钮还是灰色=正在开启，等待结束再识别")
@@ -253,6 +261,16 @@ class GongxunStateMachine:
             self._goto(State.BUY, "已在快速购买页")
             return
         lv1 = bot.read_level1_count(self.shot, self.win)
+        zero = bot.level1_count_is_zero(self.shot, self.win)
+        if zero is True:
+            merit = bot.read_merit(self.shot)
+            if merit is not None and merit < MERIT_STOP_BELOW:
+                self._emit(f"[FSM] 1级红包数量=0 且 现有功勋={merit} < {MERIT_STOP_BELOW} -> 任务结束")
+                self._goto(State.DONE, f"红包=0 且 现功勋 {merit} < {MERIT_STOP_BELOW}")
+                return
+            self._emit("[FSM] 1级红包数量为 0，直接购买")
+            self._goto(State.BUY, "1级红包为0")
+            return
         if lv1 is not None and lv1 <= 0:
             self._emit("[FSM] 1级红包数量为 0，直接购买")
             self._goto(State.BUY, "1级红包为0")
