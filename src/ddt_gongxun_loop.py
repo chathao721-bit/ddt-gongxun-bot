@@ -80,40 +80,21 @@ class LoopRunner:
 
         # ---- UNKNOWN：场景识别失败，给试错机会，逐级自救 ----
         if scene in ("UNKNOWN", None):
+            # 场景识别失败：按右下「返回」回主页面（简单可靠），绝不卡死
             self.unknown_streak += 1
             n = self.unknown_streak
-            self._log(f"[loop] 场景 UNKNOWN 第 {n} 次，自救动作 {n}")
-            if n == 1:
-                time.sleep(1.0)                    # 可能画面正在切换，等一下再判
-            elif n == 2:
-                bot.activate_game(self.hwnd)       # 激活窗口去掉「点击继续」
-                time.sleep(0.8)
+            if n <= 2:
+                self._log(f"[loop] 场景 UNKNOWN 第 {n} 次 -> 点右下「返回」回主页面")
             elif n == 3:
-                self._click_close_buttons(shot)    # 点「返回/退出/X」类关闭按钮
-                time.sleep(0.8)
-            elif n == 4:
-                self._click_close_buttons(shot, force_xy=(915, 42))    # 个人资料面板 X
-                time.sleep(0.8)
-            elif n == 5:
-                self._click_close_buttons(shot, force_xy=(920, 55))    # 功勋红包窗 X
-                time.sleep(0.8)
-            elif n == 6:
-                self._click_close_buttons(shot, force_xy=(838, 40))    # 公会商城 X
-                time.sleep(0.8)
+                self._log("[loop] UNKNOWN 第 3 次 -> 激活窗口后再点返回")
+                bot.activate_game(self.hwnd)
+                time.sleep(0.5)
             else:
-                # 7+: 按 Esc + 疯狂点所有已知关闭位，直到场景恢复
-                op = None
-                try:
-                    import op_backend
-                    op = op_backend.get_op()
-                    op.KeyPress(27)
-                except Exception:
-                    pass
-                self._click_close_buttons(shot, force_xy=(915, 42))
                 if n >= 12:
                     self._log("[loop] UNKNOWN 超过 12 次，重置计数继续试")
                     self.unknown_streak = 0
-            time.sleep(0.8)
+            self._click_back_nav(shot)
+            time.sleep(1.0)
             return
 
         # ---- 正常场景分派 ----
@@ -127,34 +108,36 @@ class LoopRunner:
             self._tick_guild_shop(shot)
             return
         if scene == "GUILD":
+            # 公会界面：从右侧「公会商城」图标进入商城买/开红包
             if vision.click_icon(self.win, "公会商城"):
                 time.sleep(1.0)
                 return
-            nav.go_home(self.win)
+            # 找不到图标：点返回回主页重来
+            self._click_back_nav(shot)
             return
         if scene == "TOWN":
-            if self.need_buy:
-                # 位图找「公会俱乐部」建筑，OCR 读不出时兜底
-                c = vision.find_icon(shot, "guild_club", 45, 0.6) or \
-                    vision.find_text_center(shot, "公会俱乐部", nav.TOWN_BOX)
-                if c:
-                    bot.click_abs(self.win, c[0], c[1] + 40, 0.3)
-                    time.sleep(1.2)
-                    return
-            self._open_backpack(shot)
+            # 主页面（小镇）：统一从「公会俱乐部」进公会商城
+            c = (vision.find_icon(shot, "guild_club", 45, 0.6)
+                 or vision.find_text_center(shot, "公会俱乐部", nav.TOWN_BOX))
+            if c:
+                bot.click_abs(self.win, c[0], c[1] + 40, 0.3)
+                time.sleep(1.2)
+                return
+            self._log("[loop] 小镇找不到公会俱乐部建筑 -> 点返回")
+            self._click_back_nav(shot)
             return
         if scene == "GAMEHALL":
-            # 位图找「返回」按钮，OCR 兜底
-            c = vision.find_icon(shot, "nav_back", 45, 0.6, nav.NAV_BOX) or \
-                vision.find_text_center(shot, "返回", nav.NAV_BOX)
-            if c:
-                bot.click_abs(self.win, c[0], c[1] - 12, 0.3)
-                time.sleep(1.0)
-                return
-            nav.go_home(self.win)
+            self._click_back_nav(shot)
             return
-        # 其它：回小镇
-        nav.go_home(self.win)
+        # 其它：回主页
+        self._click_back_nav(shot)
+
+    def _click_back_nav(self, shot) -> None:
+        """点右下角「返回」按钮（位图 nav_back 优先，OCR「返回」兜底，最后固定坐标）。"""
+        c = (vision.find_icon(shot, "nav_back", 45, 0.6, nav.NAV_BOX)
+             or vision.find_text_center(shot, "返回", nav.NAV_BOX)
+             or (963, 589))
+        bot.click_abs(self.win, c[0], c[1] - 12, 0.3)
 
     def _click_close_buttons(self, shot, force_xy=None) -> None:
         """点可能的关闭按钮：位图/OCR 找「返回/退出」，或指定固定坐标。"""
@@ -296,27 +279,36 @@ class LoopRunner:
 
     # ------------------------------------------------------------------
     def _tick_gongxun(self, shot) -> None:
-        """开启功勋红包页：数量0→结束/购买；有物品→收/卖；空→开启。"""
+        """开启功勋红包页。**先严格确认真的在此页面**，才做后续动作。"""
         win = self.win
+        # 严格确认：screen_kind==GONGXUN 且（数量0掩码 或 现有功勋 可读）二者至少其一成立
+        kind, score = bot.screen_kind(shot)
         zero = bot.level1_count_is_zero(shot, win)
         merit = bot.read_merit(shot)
+        confirmed = (kind == "GONGXUN") and (zero is not None or merit is not None)
+        if not confirmed:
+            self._log(f"[loop] GONGXUN 证据不足(kind={kind}, zero={zero}, merit={merit}) -> 跳过本拍，不乱点")
+            time.sleep(0.6)
+            return
+        # 确认在开启功勋红包页：
+        # 数量=0：功勋<1000 → DONE；功勋≥1000 → **就地打开快速购买窗购买**（不关窗、不去公会商城）
         if zero:
             if merit is not None and merit < MERIT_STOP_BELOW:
                 self._log(f"[loop] 1级红包数量=0 且 现有功勋={merit} < {MERIT_STOP_BELOW} -> 任务结束")
                 self.result = "DONE"
                 return
-            # 数量 0 但功勋还够 → 去公会商城买
-            self.need_buy = True
-            self.buy_state = "BUY_WAIT"
-            self.buy_tries = 0
-            self._close_gongxun_window()
+            self._log("[loop] 1级红包数量=0，功勋充足 -> 点现有功勋就地购买")
+            # 点「现有功勋」打开快速购买窗（1级已选中时直接就是 1级功勋红包）
+            c = vision.find_text_center(shot, "现有功勋", box=(300, 80, 560, 130)) or (385, 103)
+            bot.click_abs(win, c[0], c[1] + 8, 0.3)
+            time.sleep(1.0)
             return
-        # 弹出了「快速购买」窗：这是正常购买流程的一部分，**绝不主动关闭**——
-        # 走完购买流程（购买→確認支付→確定）后窗口自然关闭。
+        # 弹出了「快速购买」窗：正常购买流程，走完（购买→確認支付→確定），窗自然关闭
         if bot.quickbuy_page(shot):
             self._log("[loop] 快速购买窗 -> 走购买流程（不关窗）")
             self._buy_from_quickbuy(shot)
             return
+        # 只有确认在开启功勋红包页，才检索奖励格
         occ, _full = bot.grid_stats(win, shot)
         if occ > 0:
             self._handle_items(shot)
