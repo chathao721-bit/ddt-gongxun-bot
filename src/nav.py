@@ -167,22 +167,21 @@ def buy_guild_shop_lv1(win) -> None:
 
 
 def buy_guild_shop_lv1(win) -> None:
-    """公会商城买 1 个 1级功勋红包：
+    """公会商城买 1 个 1级功勋红包（1级功勋红包在 **LV1 页签**里）：
 
-    1) OCR 找「1级功勋红包」的「1」确定该行（判断当前是一级功勋红包）；
-    2) 点该行右侧的购买按钮；
-    3) 弹出「确认支付」→ 点「确定」完成购买。
+    1) 点 LV1 页签；
+    2) OCR 找「1级功勋红包」的「1」确定该行；
+    3) 点该行右侧的购买按钮；
+    4) 弹出「确认支付」→ 点「确定」完成购买。
     """
     im = _grab(win)
-    # 1) 找 1级功勋红包 的「1」（商城条目区）
+    # 1) 点 LV1 页签（1级功勋红包在 LV1 页签里）
+    click_abs2(win, 194, 145)
+    time.sleep(0.8)
+    im = _grab(win)
+    # 2) OCR 找「1级功勋红包」的「1」确定该行
     c = vision.find_text_center(im, "1级功勋红包", box=(200, 140, 700, 300)) \
         or vision.find_text_center(im, "1", box=(240, 140, 420, 300))
-    if not c:
-        # 兜底：先点 LV2 页签再按固定行
-        click_abs2(win, 210, 230)
-        time.sleep(0.8)
-        im = _grab(win)
-        c = vision.find_text_center(im, "1", box=(240, 140, 420, 300))
     row_y = c[1] if c else 220
     print("  1级功勋红包行 y =", row_y)
     # 2) 点该行右侧购买按钮（行高约 45，按钮在行右侧 x≈540）
