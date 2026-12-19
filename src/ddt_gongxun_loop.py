@@ -122,7 +122,7 @@ class LoopRunner:
             time.sleep(0.8)
             self.bp_tries = 1
             return
-        pt = vision.find_icon(shot, "一级功勋红包", 45, 0.6, (540, 140, 800, 345))
+        pt = vision.find_icon(shot, "一级功勋红包", 45, 0.6, (540, 140, 800, 345), min_corr=0.55)
         if pt:
             nav.send_click(self.win, pt[0], pt[1])
             time.sleep(0.8)

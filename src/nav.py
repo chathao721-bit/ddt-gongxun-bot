@@ -269,7 +269,7 @@ def nav_to_gongxun(win, buy: bool = True, max_steps: int = 30) -> bool:
 
         if pg == "BACKPACK":
             # 1) 道具网格里位图找「1级功勋红包」图标（不用坐标，动态找）
-            pt = vision.find_icon(im, "一级功勋红包", 45, 0.6, (540, 140, 800, 345))
+            pt = vision.find_icon(im, "一级功勋红包", 45, 0.6, (540, 140, 800, 345), min_corr=0.55)
             if pt is None:
                 # 还在「装备」页：后台 SendMessage 点右侧「道具」页签 (885,347)
                 send_click(win, 885, 347)

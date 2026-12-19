@@ -25,6 +25,33 @@ def pic_path(name: str) -> str:
 
 # 位图特征缓存：name -> (icon_w, icon_h, [(fx,fy,(r,g,b)),...])
 _PIC_FEATS: dict[str, tuple] = {}
+_PIC_GRAY: dict[str, np.ndarray] = {}
+
+
+def _pic_gray(name: str) -> np.ndarray:
+    """模板灰度图（归一化：均值0 方差1），用于二次验证（灰度相关）。"""
+    if name not in _PIC_GRAY:
+        p = PIC_DIR / f"{name}.png"
+        if not p.exists():
+            p = PIC_DIR / f"{name}.bmp"
+        g = np.asarray(Image.open(p).convert("L"), dtype=np.float32)
+        _PIC_GRAY[name] = (g - g.mean()) / (g.std() + 1e-6)
+    return _PIC_GRAY[name]
+
+
+def _gray_corr_at(im, name: str, cx: int, cy: int) -> float:
+    """候选中心的灰度模板相关（-1..1）。"""
+    try:
+        iw, ih, _ = _pic_feats(name)
+        g = np.asarray(im.convert("L"), dtype=np.float32)
+        x0, y0 = cx - iw // 2, cy - ih // 2
+        if x0 < 0 or y0 < 0 or x0 + iw > g.shape[1] or y0 + ih > g.shape[0]:
+            return -1.0
+        crop = g[y0:y0 + ih, x0:x0 + iw]
+        c = (crop - crop.mean()) / (crop.std() + 1e-6)
+        return float((c * _pic_gray(name)).mean())
+    except Exception:
+        return -1.0
 
 
 def _pic_feats(name: str):
@@ -38,10 +65,11 @@ def _pic_feats(name: str):
     return _PIC_FEATS[name]
 
 
-def find_icon(im, name: str, tol: int = 45, min_ratio: float = 0.6, box=None):
+def find_icon(im, name: str, tol: int = 45, min_ratio: float = 0.6, box=None, min_corr: float = 0.0):
     """几何投票找图：特征点颜色匹配 + 位置一致性投票，返回图标中心 (x,y) 或 None。
 
     box=(x0,y0,x1,y1) 可限定搜索区域（提高效率与精准度）。
+    min_corr>0 时再加「灰度模板相关」二次验证（防把别的东西误认成该图标）。
     """
     iw, ih, feats = _pic_feats(name)
     if not feats:
@@ -65,12 +93,16 @@ def find_icon(im, name: str, tol: int = 45, min_ratio: float = 0.6, box=None):
             votes[key].add(fi)          # 按“特征点个数”投票，不是像素数
     if not votes:
         return None
-    (gx, gy), vset = max(votes.items(), key=lambda kv: len(kv[1]))
-    if len(vset) < len(feats) * min_ratio:
-        return None
-    cx = bx + gx * 3 + iw // 2
-    cy = by + gy * 3 + ih // 2
-    return (cx, cy)
+    # 取票数靠前的候选；若设了 min_corr 再用灰度模板相关二次验证（防误识别）
+    cands = sorted(votes.items(), key=lambda kv: len(kv[1]), reverse=True)[:8]
+    for (gx, gy), vset in cands:
+        if len(vset) < len(feats) * min_ratio:
+            break
+        cx = bx + gx * 3 + iw // 2
+        cy = by + gy * 3 + ih // 2
+        if min_corr <= 0 or _gray_corr_at(im, name, cx, cy) >= min_corr:
+            return (cx, cy)
+    return None
 
 
 def click_icon(win, name: str, tol: int = 45) -> bool:
