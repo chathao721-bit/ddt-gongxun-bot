@@ -71,7 +71,8 @@ class App:
         self._build_ui()
         self.root.after(100, self._poll)
         self.root.after(2500, self._preview_tick)
-        self._log("多开脚本启动。先「刷新窗口列表」→ 选中候选窗口 →「添加实例」→「全部开始」。")
+        self.root.after(5000, self._auto_bind_tick)
+        self._log("多开脚本启动。点「全部开始」即自动绑定所有游戏画面并运行；新开的号也会自动加入。")
         self._refresh_targets(silent=True)
 
     # ---------------- UI ----------------
@@ -198,13 +199,13 @@ class App:
             kind = "子窗口" if t["kind"] == "CHILD" else "顶层"
             self.target_list.insert("end", f'{t["top_title"][:22]} | {kind} {t["cls"]} | hwnd={t["hwnd"]} | {t["w"]}x{t["h"]}')
         if not silent:
-            self._log(f"找到 {len(self.targets)} 个候选画面（子窗口优先，选 1000x600 的那条）", "OK")
+            self._log(f"找到 {len(self.targets)} 个候选画面（子窗口优先）", "OK")
 
     # ---------------- 实例 ----------------
     def _add_instance(self):
         sel = self.target_list.curselection()
         if not sel:
-            messagebox.showinfo("提示", "先在左侧候选窗口里选中一条（1000x600 的 Flash 子窗口）")
+            messagebox.showinfo("提示", "先在左侧候选窗口里选中一条")
             return
         t = self.targets[sel[0]]
         it = Instance(idx=self._next_idx, hwnd=t["hwnd"], title=t["top_title"])
@@ -243,8 +244,9 @@ class App:
         except ValueError:
             messagebox.showerror("参数错误", "购买数量 / 最多轮数 必须是数字")
             return
+        self._auto_bind()
         if not self.instances:
-            messagebox.showinfo("提示", "还没有实例：先在左侧选窗口并「添加为实例」")
+            messagebox.showinfo("提示", "没有找到可绑定的游戏画面（请确认游戏已登录）")
             return
         for it in self.instances:
             if it.thread and it.thread.is_alive():
@@ -256,6 +258,33 @@ class App:
                 target=self._worker, args=(it, buy, rounds), daemon=True)
             it.thread.start()
         self._render_instances()
+
+    def _auto_bind(self) -> None:
+        """自动绑定：全局找 MacromediaFlashPlayerActiveX 游戏画面，
+        已运行的实例不动；新出现的游戏画面自动加为实例。"""
+        self.targets = bot.enum_bind_targets()
+        self.target_list.delete(0, "end")
+        known = {it.hwnd for it in self.instances}
+        for t in self.targets:
+            if t["kind"] != "CHILD" or t["cls"] != "MacromediaFlashPlayerActiveX":
+                continue
+            kind = "子窗口" if t["kind"] == "CHILD" else "顶层"
+            self.target_list.insert("end", f'{t["top_title"][:22]} | {kind} {t["cls"]} | hwnd={t["hwnd"]} | {t["w"]}x{t["h"]}')
+            if t["hwnd"] in known:
+                continue
+            it = Instance(idx=self._next_idx, hwnd=t["hwnd"], title=t["top_title"])
+            self._next_idx += 1
+            self.instances.append(it)
+            self._log(f"自动绑定 实例#{it.idx}: {t['top_title'][:30]} | hwnd={t['hwnd']} {t['w']}x{t['h']}", "OK")
+        # 剔除已关闭的游戏窗口（不在最新列表里的非运行实例）
+        alive_hwnds = {t["hwnd"] for t in self.targets}
+        removed = [it for it in self.instances
+                   if it.hwnd not in alive_hwnds and not (it.thread and it.thread.is_alive())]
+        for it in removed:
+            self.instances.remove(it)
+            self._log(f"窗口已关闭，移除 实例#{it.idx} hwnd={it.hwnd}", "WARN")
+        if not self.instances:
+            self._log("未发现游戏画面（MacromediaFlashPlayerActiveX）", "WARN")
 
     def _stop_all(self):
         for it in self.instances:
@@ -330,6 +359,14 @@ class App:
     def _preview_tick(self):
         self._update_preview()
         self.root.after(2500, self._preview_tick)
+
+    def _auto_bind_tick(self):
+        """每 10 秒自动绑定一次：新游戏画面自动加实例，关掉的游戏窗口自动移除。"""
+        try:
+            self._auto_bind()
+        except Exception:
+            pass
+        self.root.after(10000, self._auto_bind_tick)
 
     def _start_crosshair(self):
         self._log("十字取窗：把鼠标移到游戏画面上，点一下左键获取窗口句柄（Esc 取消）。", "OK")
