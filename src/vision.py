@@ -85,9 +85,10 @@ def page_anchors(im) -> str:
         return "GUILD"
     if "道具" in t and "背包" in t:
         return "BACKPACK"
-    # 小镇场景（建筑文字：公会俱乐部/训练场/铁匠铺/购物中心/拍卖场/师徒圣殿/结婚礼堂）
-    if any(k in t for k in ("公会俱乐部", "训练场", "铁匠铺", "购物中心", "拍卖场", "师徒圣殿", "结婚礼堂", "游戏大厅")):
-        return "TOWN"
+    # 游戏大厅有「快速组队/开始游戏」；小镇没有，优先判游戏大厅
     if "开始游戏" in t or "快速组队" in t:
         return "GAMEHALL"
+    # 小镇场景（建筑文字）
+    if any(k in t for k in ("公会俱乐部", "训练场", "铁匠铺", "购物中心", "拍卖场", "师徒圣殿", "结婚礼堂", "退出")):
+        return "TOWN"
     return "UNKNOWN"

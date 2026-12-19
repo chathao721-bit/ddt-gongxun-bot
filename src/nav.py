@@ -69,8 +69,41 @@ def _goto_guild_shop(win) -> bool:
     return False
 
 
+def go_home(win, max_steps: int = 8) -> bool:
+    """识别当前场景，不在小镇(TOWN)就点返回/退出/Esc 回到小镇主页面。"""
+    for _ in range(max_steps):
+        _activate(win)
+        try:
+            im = _grab(win)
+        except Exception:
+            time.sleep(0.6)
+            continue
+        pg = vision.page_anchors(im)
+        if pg == "TOWN":
+            return True
+        if pg == "OVERLAY":
+            bot.click_center_op(win.hwnd)
+            time.sleep(0.6)
+            continue
+        # 在游戏大厅/其他界面：点右下角「返回/退出」图标（文字上方 52px），再试 Esc
+        clicked = False
+        for key in ("返回", "退出"):
+            c = vision.find_text_center(im, key)
+            if c:
+                op_backend.click_background(win.hwnd, c[0], c[1] - 52)
+                clicked = True
+                time.sleep(1.0)
+                break
+        if not clicked:
+            op_backend.get_op().KeyPress(27)   # Esc
+            time.sleep(1.0)
+    return vision.page_anchors(_grab(win)) == "TOWN"
+
+
 def nav_to_gongxun(win, buy: bool = True, max_steps: int = 30) -> bool:
     """自动导航到「开启功勋红包」页面。"""
+    # 先确保回到小镇主页面
+    go_home(win)
     for _ in range(max_steps):
         _activate(win)
         try:
