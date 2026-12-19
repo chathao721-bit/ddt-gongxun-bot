@@ -1312,6 +1312,19 @@ def read_level1_count(im: Image.Image, win: WinInfo | None = None) -> int | None
         return None
 
 
+def read_merit(im: Image.Image) -> int | None:
+    """读「现有功勋」数量（开启功勋红包窗口左上角 现有功勋 后面那个数字）。
+
+    实测 1000x600 下「现有功勋」在 (355..410, 97..111)，数字在 (430..468, 98..108)。
+    """
+    try:
+        txt = _norm_ocr(ocr_text(im, (340, 80, 560, 130)))
+        digits = "".join(ch for ch in txt if ch.isdigit())
+        return int(digits) if digits else None
+    except Exception:
+        return None
+
+
 def quickbuy_page(im: Image.Image) -> bool:
     """判断当前是否在「快速购买」弹窗（有「您总共需要支付」这句就是）。"""
     t = _norm_ocr(ocr_text(im))

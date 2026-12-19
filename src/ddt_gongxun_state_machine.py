@@ -70,6 +70,9 @@ STATE_ZH = {
 
 TERMINAL = {State.DONE, State.STOPPED, State.ABORT_UNKNOWN, State.ERROR}
 
+# 现有功勋 低于该值 → 本轮开启完就停止任务
+MERIT_STOP_BELOW = 1000
+
 
 @dataclass
 class Transition:
@@ -197,6 +200,18 @@ class GongxunStateMachine:
             time.sleep(1.0)
         self._emit("[FSM] 30秒内未检测到「开启功勋红包」页面，停止")
         self._goto(State.ERROR, "不在「开启功勋红包」页面(等待30s后仍不在)")
+
+    def _merit_stop_check(self) -> bool:
+        """读「现有功勋」数量：< 1000 → 结束任务(DONE)。返回 True 表示已停。"""
+        try:
+            merit = bot.read_merit(self.shot)
+        except Exception:
+            merit = None
+        if merit is not None and merit < MERIT_STOP_BELOW:
+            self._emit(f"[FSM] 现有功勋={merit} < {MERIT_STOP_BELOW} -> 本轮开启完，停止任务")
+            self._goto(State.DONE, f"现有功勋 {merit} < {MERIT_STOP_BELOW}，停止")
+            return True
+        return False
 
     def _s_CHECK_GRID(self):
         if self.max_rounds and self.rounds_done >= self.max_rounds:
@@ -425,6 +440,9 @@ class GongxunStateMachine:
             return
         self.sell_retry = 0
         self.rounds_done += 1
+        # 本轮开启完 → 读现有功勋：< 1000 就结束任务
+        if self._merit_stop_check():
+            return
         self._goto(State.SCREEN, f"第 {self.rounds_done} 轮完成")
 
     def _s_BUY(self):
