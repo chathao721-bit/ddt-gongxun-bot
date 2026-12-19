@@ -39,6 +39,7 @@ class LoopRunner:
         self.buy_state = "BUY_WAIT" # BUY_WAIT=要买 / BUY_DONE=已买 / BUY_FAIL
         self.buy_tries = 0
         self.bp_tries = 0
+        self.unknown_streak = 0    # 连续 UNKNOWN 次数（场景判断误差的试错计数）
 
     def _log(self, s: str) -> None:
         self._logfn(s)
@@ -63,18 +64,59 @@ class LoopRunner:
 
     # ------------------------------------------------------------------
     def tick(self) -> None:
-        """做一步：抓屏 → 判断场景 → 分派。"""
+        """做一步：抓屏 → 判断场景 → 分派。
+
+        场景判断有试错机制：连续 UNKNOWN 时按次数升级自救动作
+        （重试→激活→Esc/返回→关面板/窗口），绝不卡死。
+        """
         self.win = bot.background_prepare(self.hwnd)
         shot = bot.grab(self.win)
         scene = vision.page_anchors(shot)
         if scene != self.last_scene:
             self._log(f"[loop] 场景 -> {scene}")
             self.last_scene = scene
+            if scene != "UNKNOWN":
+                self.unknown_streak = 0
 
-        if scene == "OVERLAY":
-            bot.activate_game(self.hwnd)
-            time.sleep(0.5)
+        # ---- UNKNOWN：场景识别失败，给试错机会，逐级自救 ----
+        if scene in ("UNKNOWN", None):
+            self.unknown_streak += 1
+            n = self.unknown_streak
+            self._log(f"[loop] 场景 UNKNOWN 第 {n} 次，自救动作 {n}")
+            if n == 1:
+                time.sleep(1.0)                    # 可能画面正在切换，等一下再判
+            elif n == 2:
+                bot.activate_game(self.hwnd)       # 激活窗口去掉「点击继续」
+                time.sleep(0.8)
+            elif n == 3:
+                self._click_close_buttons(shot)    # 点「返回/退出/X」类关闭按钮
+                time.sleep(0.8)
+            elif n == 4:
+                self._click_close_buttons(shot, force_xy=(915, 42))    # 个人资料面板 X
+                time.sleep(0.8)
+            elif n == 5:
+                self._click_close_buttons(shot, force_xy=(920, 55))    # 功勋红包窗 X
+                time.sleep(0.8)
+            elif n == 6:
+                self._click_close_buttons(shot, force_xy=(838, 40))    # 公会商城 X
+                time.sleep(0.8)
+            else:
+                # 7+: 按 Esc + 疯狂点所有已知关闭位，直到场景恢复
+                op = None
+                try:
+                    import op_backend
+                    op = op_backend.get_op()
+                    op.KeyPress(27)
+                except Exception:
+                    pass
+                self._click_close_buttons(shot, force_xy=(915, 42))
+                if n >= 12:
+                    self._log("[loop] UNKNOWN 超过 12 次，重置计数继续试")
+                    self.unknown_streak = 0
+            time.sleep(0.8)
             return
+
+        # ---- 正常场景分派 ----
         if scene == "GONGXUN":
             self._tick_gongxun(shot)
             return
@@ -111,8 +153,23 @@ class LoopRunner:
                 return
             nav.go_home(self.win)
             return
-        # UNKNOWN 等：回小镇
+        # 其它：回小镇
         nav.go_home(self.win)
+
+    def _click_close_buttons(self, shot, force_xy=None) -> None:
+        """点可能的关闭按钮：位图/OCR 找「返回/退出」，或指定固定坐标。"""
+        clicked = False
+        if force_xy is None:
+            for name in ("nav_back", "退出"):
+                c = (vision.find_icon(shot, name, 45, 0.6, nav.NAV_BOX)
+                     or vision.find_text_center(shot, name, nav.NAV_BOX))
+                if c:
+                    bot.click_abs(self.win, c[0], c[1] - 12, 0.3)
+                    clicked = True
+                    break
+        if not clicked:
+            xy = force_xy or (915, 42)
+            bot.click_abs(self.win, xy[0], xy[1], 0.3)
 
     # ------------------------------------------------------------------
     def _open_backpack(self, shot) -> None:
