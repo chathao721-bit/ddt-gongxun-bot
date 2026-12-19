@@ -36,6 +36,8 @@ class LoopRunner:
         self.result = None          # None=运行中 / "DONE" / "STOPPED"
         self.last_scene = None
         self.need_buy = False       # 需要去公会商城买 1级功勋红包
+        self.buy_state = "BUY_WAIT" # BUY_WAIT=要买 / BUY_DONE=已买 / BUY_FAIL
+        self.buy_tries = 0
         self.bp_tries = 0
 
     def _log(self, s: str) -> None:
@@ -155,6 +157,8 @@ class LoopRunner:
             self.result = "DONE"
             return
         self.need_buy = True
+        self.buy_state = "BUY_WAIT"
+        self.buy_tries = 0
         self._close_backpack()
 
     def _close_backpack(self) -> None:
@@ -163,12 +167,39 @@ class LoopRunner:
         time.sleep(0.8)
 
     def _tick_guild_shop(self, shot) -> None:
-        """公会商城：买 1 个 1级功勋红包，然后回小镇。"""
-        ok = self._buy_in_guild_shop(shot)
-        if ok:
+        """公会商城：用 buy 标记避免重复购买/死循环。
+
+        - buy 标记状态：BUY_WAIT（要买，还没买）→ BUY_DONE（已买，去开红包）→ BUY_FAIL（买不成，结束）
+        - 已买过就不再买：关掉商城回小镇开红包；买 3 次没成功 → 放弃（DONE）
+        """
+        if self.buy_state == "BUY_WAIT":
+            ok = self._buy_in_guild_shop(shot)
+            if ok:
+                self.buy_state = "BUY_DONE"
+                self._log("[loop] 购买成功 -> 去背包开红包")
+                self._close_guild_shop()
+                return
+            self.buy_tries += 1
+            self._log(f"[loop] 购买第 {self.buy_tries} 次未确认成功")
+            if self.buy_tries >= 3:
+                self._log("[loop] 连续 3 次购买未成功 -> 放弃，结束任务")
+                self.result = "DONE"
+                return
+            time.sleep(0.6)
+            return
+        if self.buy_state == "BUY_DONE":
+            # 已买过：关掉商城窗口，回小镇开红包
+            self._close_guild_shop()
+            self.buy_state = "BUY_WAIT"
             self.need_buy = False
-            self._log("[loop] 购买成功 -> 回小镇")
-        nav.go_home(self.win)
+            return
+        # 没有购买任务却进了商城：可能是误入，直接关掉回小镇
+        self._close_guild_shop()
+
+    def _close_guild_shop(self) -> None:
+        """点公会商城窗口右上角 X 关闭。"""
+        bot.click_abs(self.win, 838, 40, 0.3)
+        time.sleep(1.0)
 
     def _buy_in_guild_shop(self, shot) -> bool:
         win = self.win
@@ -205,6 +236,8 @@ class LoopRunner:
                 return
             # 数量 0 但功勋还够 → 去公会商城买
             self.need_buy = True
+            self.buy_state = "BUY_WAIT"
+            self.buy_tries = 0
             self._close_gongxun_window()
             return
         # 弹出了「快速购买」窗：这是正常购买流程的一部分，**不能关掉**——
