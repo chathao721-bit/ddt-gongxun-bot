@@ -16,6 +16,22 @@ import op_backend
 import vision
 
 
+def send_click(win, x, y, double: bool = False) -> None:
+    """后台点击（SendMessageW 同步消息，不用前台鼠标）。
+
+    实测：个人资料面板的「道具」页签、道具栏红包图标、右键菜单「打开」都用
+    SendMessage 同步点击有效（PostMessage / OP windows 模式对这些无效）。
+    """
+    lp = (int(y) << 16) | (int(x) & 0xFFFF)
+    for i in range(2 if double else 1):
+        bot.user32.SendMessageW(win.hwnd, 0x0200, 0, lp)
+        bot.user32.SendMessageW(win.hwnd, 0x0201, 1, lp)
+        bot.user32.SendMessageW(win.hwnd, 0x0202, 0, lp)
+        if double:
+            time.sleep(0.12)
+    time.sleep(0.3)
+
+
 def real_click(win, x, y, double: bool = False) -> None:
     """真实鼠标点击（SetCursorPos + mouse_event）。
 
@@ -255,14 +271,14 @@ def nav_to_gongxun(win, buy: bool = True, max_steps: int = 30) -> bool:
             # 1) 道具网格里位图找「1级功勋红包」图标（不用坐标，动态找）
             pt = vision.find_icon(im, "一级功勋红包", 45, 0.6, (540, 140, 800, 345))
             if pt is None:
-                # 还在「装备」页：真实鼠标点右侧「道具」页签 (885,347)
-                real_click(win, 885, 347)
+                # 还在「装备」页：后台 SendMessage 点右侧「道具」页签 (885,347)
+                send_click(win, 885, 347)
                 time.sleep(0.8)
                 continue
-            # 2) 点红包图标 → 弹菜单 → 点「打开」（图标右下 +39,+13）
-            real_click(win, pt[0], pt[1])
+            # 2) 后台 SendMessage 点红包图标 → 弹菜单 → 点「打开」（图标右下 +39,+13）
+            send_click(win, pt[0], pt[1])
             time.sleep(0.8)
-            real_click(win, pt[0] + 39, pt[1] + 13)
+            send_click(win, pt[0] + 39, pt[1] + 13)
             time.sleep(1.2)
             continue
 

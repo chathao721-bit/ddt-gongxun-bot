@@ -73,22 +73,16 @@ def find_icon(im, name: str, tol: int = 45, min_ratio: float = 0.6, box=None):
 
 
 def click_icon(win, name: str, tol: int = 45) -> bool:
-    """找到图标并真实鼠标双击（公会商城图标实测需双击）。"""
+    """找到图标并后台 SendMessage 双击（公会商城图标实测需双击，SendMessage 可生效）。"""
     im = bot.grab(win)
     pt = find_icon(im, name, tol)
     if pt:
-        top = bot.user32.GetAncestor(win.hwnd, 2) or win.hwnd
-        try:
-            bot.user32.SetForegroundWindow(top)
-        except Exception:
-            pass
-        time.sleep(0.15)
-        ctypes.windll.user32.SetCursorPos(int(win.left) + int(pt[0]), int(win.top) + int(pt[1]))
-        time.sleep(0.08)
+        lp = (int(pt[1]) << 16) | (int(pt[0]) & 0xFFFF)
         for _ in range(2):
-            ctypes.windll.user32.mouse_event(0x0002, 0, 0, 0, 0)
-            ctypes.windll.user32.mouse_event(0x0004, 0, 0, 0, 0)
-            time.sleep(0.05)
+            bot.user32.SendMessageW(win.hwnd, 0x0200, 0, lp)
+            bot.user32.SendMessageW(win.hwnd, 0x0201, 1, lp)
+            bot.user32.SendMessageW(win.hwnd, 0x0202, 0, lp)
+            time.sleep(0.12)
         time.sleep(1.0)
         return True
     return False
@@ -125,8 +119,10 @@ def _lines(im, box=None):
         if last is None or abs(w[2] - last) <= 16:
             cur.append(w); last = w[2]
         else:
+            cur.sort(key=lambda w: w[1])
             lines.append(cur); cur = [w]; last = w[2]
     if cur:
+        cur.sort(key=lambda w: w[1])
         lines.append(cur)
     return lines
 
@@ -157,6 +153,8 @@ def page_anchors(im) -> str:
         return "OVERLAY"
     if bot.screen_kind(im)[0] == "GONGXUN":
         return "GONGXUN"
+    if ("公会等级" in t) or ("公会公告" in t) or ("公会事件" in t):
+        return "GUILD"
     if "公会商店" in t or "公会商城" in t:
         return "GUILD_SHOP"
     if "道具" in t and "背包" in t:
