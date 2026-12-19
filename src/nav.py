@@ -71,14 +71,26 @@ def go_home(win, max_steps: int = 8) -> bool:
 
 
 def _goto_backpack(win) -> bool:
-    """从小镇回到背包，并点「道具」标签。"""
+    """点底部「背包」→ 打开个人资料面板 → 点右侧「道具」竖排标签。"""
     for _ in range(6):
         im = _grab(win)
         pg = vision.page_anchors(im)
         if pg == "BACKPACK":
-            return _click_text(win, im, "道具", dy=-8)
+            return True
+        # 点底部「背包」导航（图标在文字上方）
         if _click_text(win, im, "背包", dy=-24):
-            continue
+            time.sleep(1.0)
+            # 打开的是个人资料面板：右侧竖排「装备/道具/卡牌」，点「道」字
+            im = _grab(win)
+            for t, x, y, w2, h2 in bot.ocr_words(im, (900, 240, 1000, 480)):
+                if t.strip() == "道":
+                    op_backend.click_background(win.hwnd, x + w2 // 2, y + h2 + 6)
+                    time.sleep(1.0)
+                    return True
+            # 找不到「道」字就点固定位置（右缘道具标签）
+            op_backend.click_background(win.hwnd, 975, 360)
+            time.sleep(1.0)
+            return True
         _click_text(win, im, "返回", dy=-24) or _click_text(win, im, "退出", dy=-24)
         time.sleep(0.4)
     return False
