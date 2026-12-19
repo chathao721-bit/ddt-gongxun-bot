@@ -207,9 +207,15 @@ class LoopRunner:
             self.need_buy = True
             self._close_gongxun_window()
             return
-        # 弹出了「快速购买」窗（误点现有功勋/其他入口）→ 先关掉
+        # 弹出了「快速购买」窗：这是正常购买流程的一部分，**不能关掉**——
+        # 用位图确认窗里是「1级功勋红包的购买」→ 走购买流程，跑完窗自然关闭。
         if bot.quickbuy_page(shot):
-            self._log("[loop] 功勋红包页上弹出快速购买窗 -> 关闭")
+            c = vision.find_icon(shot, "购买功勋红包", 45, 0.6, min_corr=0.5)
+            if c:
+                self._log(f"[loop] 快速购买窗（1级功勋红包）-> 走购买流程")
+                self._buy_from_quickbuy(shot, c)
+                return
+            self._log("[loop] 快速购买窗（非1级）-> 关闭")
             bot.click_abs(win, 675, 175, 0.3)
             time.sleep(0.6)
             return
@@ -219,22 +225,43 @@ class LoopRunner:
             return
         self._do_open()
 
+    def _buy_from_quickbuy(self, shot, icon_pos) -> None:
+        """快速购买窗内买 1 个 1级功勋红包：点购买→确认支付→确定→窗自然关闭。"""
+        win = self.win
+        bot.click_abs(win, 500, 415, 0.3)   # 购买按钮
+        time.sleep(1.0)
+        shot2 = bot.grab(win)
+        t = bot._norm_ocr(bot.ocr_text(shot2))
+        if "支付" in t:
+            c2 = (vision.find_icon(shot2, "btn_confirm", 45, 0.6, (380, 260, 640, 400))
+                  or vision.find_text_center(shot2, "確定", box=(380, 260, 640, 400))
+                  or vision.find_text_center(shot2, "确定", box=(380, 260, 640, 400))
+                  or (432, 335))
+            bot.click_abs(win, c2[0], c2[1], 0.3)
+            time.sleep(1.0)
+
     def _close_gongxun_window(self) -> None:
         """点开启功勋红包窗口右上角 X 关掉。"""
         bot.click_abs(self.win, 920, 55, 0.3)
         time.sleep(0.8)
 
     def _do_open(self) -> None:
-        """勾连续开启 → 等开启按钮可点 → 选1级 → 点开启 → 等开启结束。
+        """等开启按钮可点 → 选1级 → 点开启 → 等开启结束。
 
         连续开启只在「未购买、未开启」时判断/勾选（进到这里的画面应当是
-        空格子+可点击的开启按钮）；过程中弹出快速购买窗就关掉重试。
+        空格子+可点击的开启按钮）。
+        快速购买窗：用位图判断是不是 1级功勋红包的购买——是就走完购买流程
+        （窗自然关闭），不是才关掉。
         """
         win = self.win
         shot = bot.grab(win)
-        # 任何遮挡（快速购买窗等）都会让勾选/按钮判断失真，先清场
         if bot.quickbuy_page(shot):
-            self._log("[loop] 开启前检测到快速购买窗 -> 关闭")
+            c = vision.find_icon(shot, "购买功勋红包", 45, 0.6, min_corr=0.5)
+            if c:
+                self._log("[loop] 快速购买窗（1级功勋红包）-> 走购买流程")
+                self._buy_from_quickbuy(shot, c)
+                return
+            self._log("[loop] 快速购买窗（非1级）-> 关闭")
             bot.click_abs(win, 675, 175, 0.3)
             time.sleep(0.6)
             shot = bot.grab(win)
@@ -244,21 +271,11 @@ class LoopRunner:
             bot.click(win, bot.PT_CONTINUOUS_CHECK, 0.25)
             time.sleep(0.3)
             shot = bot.grab(win)
-            if bot.quickbuy_page(shot):
-                self._log("[loop] 勾选时弹出快速购买窗 -> 关闭")
-                bot.click_abs(win, 675, 175, 0.3)
-                time.sleep(0.6)
-                shot = bot.grab(win)
         for _ in range(30):
             if bot.opening_button_state(shot, win) == "IDLE":
                 break
             time.sleep(0.35)
             shot = bot.grab(win)
-            if bot.quickbuy_page(shot):
-                self._log("[loop] 等按钮时弹出快速购买窗 -> 关闭")
-                bot.click_abs(win, 675, 175, 0.3)
-                time.sleep(0.6)
-                shot = bot.grab(win)
         pt = bot._sc(win, bot.PT_LV1_TAB)
         ok = False
         for _ in range(3):
@@ -266,7 +283,11 @@ class LoopRunner:
             time.sleep(0.5)
             shot = bot.grab(win)
             if bot.quickbuy_page(shot):
-                self._log("[loop] 选级时弹出快速购买窗 -> 关闭后重选")
+                self._log("[loop] 选级时弹出快速购买窗")
+                c = vision.find_icon(shot, "购买功勋红包", 45, 0.6, min_corr=0.5)
+                if c:
+                    self._buy_from_quickbuy(shot, c)
+                    return
                 bot.click_abs(win, 675, 175, 0.3)
                 time.sleep(0.6)
                 continue
