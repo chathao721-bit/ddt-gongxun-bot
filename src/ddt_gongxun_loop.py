@@ -240,17 +240,11 @@ class LoopRunner:
             self.buy_tries = 0
             self._close_gongxun_window()
             return
-        # 弹出了「快速购买」窗：这是正常购买流程的一部分，**不能关掉**——
-        # 用位图确认窗里是「1级功勋红包的购买」→ 走购买流程，跑完窗自然关闭。
+        # 弹出了「快速购买」窗：这是正常购买流程的一部分，**绝不主动关闭**——
+        # 走完购买流程（购买→確認支付→確定）后窗口自然关闭。
         if bot.quickbuy_page(shot):
-            c = vision.find_icon(shot, "购买功勋红包", 45, 0.6, min_corr=0.5)
-            if c:
-                self._log(f"[loop] 快速购买窗（1级功勋红包）-> 走购买流程")
-                self._buy_from_quickbuy(shot, c)
-                return
-            self._log("[loop] 快速购买窗（非1级）-> 关闭")
-            bot.click_abs(win, 675, 175, 0.3)
-            time.sleep(0.6)
+            self._log("[loop] 快速购买窗 -> 走购买流程（不关窗）")
+            self._buy_from_quickbuy(shot)
             return
         occ, _full = bot.grid_stats(win, shot)
         if occ > 0:
@@ -258,8 +252,8 @@ class LoopRunner:
             return
         self._do_open()
 
-    def _buy_from_quickbuy(self, shot, icon_pos) -> None:
-        """快速购买窗内买 1 个 1级功勋红包：点购买→确认支付→确定→窗自然关闭。"""
+    def _buy_from_quickbuy(self, shot) -> None:
+        """快速购买窗内买 1 个 1级功勋红包：点购买→確認支付→確定→窗自然关闭。"""
         win = self.win
         bot.click_abs(win, 500, 415, 0.3)   # 购买按钮
         time.sleep(1.0)
@@ -283,21 +277,15 @@ class LoopRunner:
 
         连续开启只在「未购买、未开启」时判断/勾选（进到这里的画面应当是
         空格子+可点击的开启按钮）。
-        快速购买窗：用位图判断是不是 1级功勋红包的购买——是就走完购买流程
-        （窗自然关闭），不是才关掉。
+        快速购买窗是正常购买流程的一部分：**绝不主动关闭**，直接走完购买流程，
+        窗口购买成功后自然关闭。
         """
         win = self.win
         shot = bot.grab(win)
         if bot.quickbuy_page(shot):
-            c = vision.find_icon(shot, "购买功勋红包", 45, 0.6, min_corr=0.5)
-            if c:
-                self._log("[loop] 快速购买窗（1级功勋红包）-> 走购买流程")
-                self._buy_from_quickbuy(shot, c)
-                return
-            self._log("[loop] 快速购买窗（非1级）-> 关闭")
-            bot.click_abs(win, 675, 175, 0.3)
-            time.sleep(0.6)
-            shot = bot.grab(win)
+            self._log("[loop] 快速购买窗 -> 走购买流程（不关窗）")
+            self._buy_from_quickbuy(shot)
+            return
         # 此时是「未购买未开启」状态，才读/勾连续开启
         if not bot.continuous_checked(win, shot):
             self._log("[loop] 连续开启未勾 -> 点勾")
@@ -316,14 +304,9 @@ class LoopRunner:
             time.sleep(0.5)
             shot = bot.grab(win)
             if bot.quickbuy_page(shot):
-                self._log("[loop] 选级时弹出快速购买窗")
-                c = vision.find_icon(shot, "购买功勋红包", 45, 0.6, min_corr=0.5)
-                if c:
-                    self._buy_from_quickbuy(shot, c)
-                    return
-                bot.click_abs(win, 675, 175, 0.3)
-                time.sleep(0.6)
-                continue
+                self._log("[loop] 选级时弹出快速购买窗 -> 走购买流程")
+                self._buy_from_quickbuy(shot)
+                return
             if bot._selected_level_in_title(shot) == 1:
                 ok = True
                 break
