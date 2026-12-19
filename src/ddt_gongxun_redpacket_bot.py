@@ -446,6 +446,21 @@ def has_click_overlay(im: Image.Image) -> bool:
     return float(a.mean()) < 75.0
 
 
+def has_overlay_text(im: Image.Image) -> bool:
+    """CEF 画面上的「点击游戏画面 继续操作」是文字提示（不一定整屏变暗），用 OCR 识别。"""
+    t = _norm_ocr(ocr_text(im))
+    return ("继续操作" in t) or ("点击游戏画面" in t)
+
+
+def click_center_op(hwnd: int) -> None:
+    """用 OP 后台点击窗口中心，去掉「点击游戏画面 继续操作」。"""
+    wi = win_info_of(hwnd)
+    cx = max(1, (wi.right - wi.left) // 2)
+    cy = max(1, (wi.bottom - wi.top) // 2)
+    import op_backend
+    op_backend.click_background(hwnd, cx, cy)
+
+
 def background_prepare(hwnd: int) -> WinInfo:
     """每次识别/点击前调用：后台唤醒 + 去掉「点击继续」遮罩，不抢焦点。"""
     wi = background_wake(hwnd)
@@ -456,10 +471,15 @@ def background_prepare(hwnd: int) -> WinInfo:
     if im is not None and has_click_overlay(im):
         cx = max(1, (wi.right - wi.left) // 2)
         cy = max(1, (wi.bottom - wi.top) // 2)
-        lp = (cy << 16) | (cx & 0xFFFF)
-        user32.PostMessageW(hwnd, 0x0200, 0, lp)
-        user32.PostMessageW(hwnd, 0x0201, 1, lp)
-        user32.PostMessageW(hwnd, 0x0202, 0, lp)
+        # 优先用 OP 后台点击去遮罩（CEF 画面不认 PostMessage 点击）；失败再退回原生
+        try:
+            import op_backend
+            op_backend.click_background(hwnd, cx, cy)
+        except Exception:
+            lp = (cy << 16) | (cx & 0xFFFF)
+            user32.PostMessageW(hwnd, 0x0200, 0, lp)
+            user32.PostMessageW(hwnd, 0x0201, 1, lp)
+            user32.PostMessageW(hwnd, 0x0202, 0, lp)
         time.sleep(0.3)
         wi = win_info_of(hwnd)
     return wi

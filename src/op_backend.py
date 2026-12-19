@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
 """OP 插件接入封装（https://github.com/WallBreaker2/op，MIT 开源）。
 
-pip install op-plugins 后可用。主要用它做「后台绑定 + 后台键盘/粘贴」，
-解决 Flash 文本输入框不认普通 PostMessage 的问题。抓屏仍用原生 PrintWindow。
+pip install op-plugins 后可用。主要用它做「后台绑定 + 后台键鼠」，
+解决 CEF/Flash 画面不认普通 PostMessage 的问题。抓屏仍用原生 PrintWindow。
 """
 from __future__ import annotations
+
+import time
 
 _op = None
 
@@ -32,6 +34,16 @@ def bind_background(hwnd: int) -> int:
     return op.BindWindow(hwnd, "gdi", "windows", "windows", 0)
 
 
+def click_background(hwnd: int, x: int, y: int) -> int:
+    """OP 后台点击（绑定窗口客户区坐标），用于去掉「点击继续」遮罩等。"""
+    bind_background(hwnd)
+    op = get_op()
+    op.MoveTo(int(x), int(y))
+    time.sleep(0.05)
+    op.LeftClick()
+    return 0
+
+
 def unbind() -> None:
     try:
         get_op().UnBindWindow()
@@ -52,3 +64,4 @@ def send_string_background(hwnd: int, text: str) -> tuple:
     r1 = op.SendString(hwnd, text)
     r2 = op.SendStringIme(hwnd, text)
     return r1, r2
+

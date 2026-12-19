@@ -168,6 +168,15 @@ class GongxunStateMachine:
             except Exception:
                 time.sleep(1.0)
                 continue
+            # CEF 画面的「点击游戏画面 继续操作」是文字提示，专门用 OP 后台点击去掉
+            if bot.has_overlay_text(self.shot):
+                self._emit("[FSM] 检测到「点击游戏画面 继续操作」，用 OP 后台点击激活")
+                try:
+                    bot.click_center_op(self.hwnd)
+                    time.sleep(0.6)
+                    self.shot = bot.grab(self.win)
+                except Exception:
+                    pass
             kind, score = bot.screen_kind(self.shot)
             if attempt == 0 or kind == "GONGXUN":
                 self._emit(f"[FSM] 检测画面: kind={kind} popup_score={round(score,3)}")
