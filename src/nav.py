@@ -161,6 +161,40 @@ def buy_guild_shop_lv1(win) -> None:
             break
 
 
+def buy_guild_shop_lv1(win) -> None:
+    """在公会商城里买 1 个 1级功勋红包（实测坐标来自 1000x600 真实截图）：
+
+    - 1级功勋红包在 **LV2 页签** 的列表里：页签 (210,230)，条目 (350,225)；
+    - 购买按钮（200 功勋 / 1 个）：(540, 220)；
+    - 点购买后如有确认框，OCR 找「确认/确定」点击。
+    """
+    # 1) 点 LV2 页签
+    click_abs2(win, 210, 230)
+    time.sleep(0.8)
+    im = _grab(win)
+    ok = "1级功勋红包" in bot._norm_ocr(bot.ocr_text(im))
+    print("  公会商城 LV2 列表含1级功勋红包:", ok)
+    # 2) 点购买按钮
+    click_abs2(win, 540, 220)
+    time.sleep(1.0)
+    # 3) 确认框：OCR 找「確認/确认/确定」，找不到就用实测坐标 (430,342)（左键=确认）
+    im = _grab(win)
+    clicked = False
+    for key in ("確認", "确认", "確定", "确定", "是"):
+        c = vision.find_text_center(im, key)
+        if c:
+            click_abs2(win, c[0], c[1])
+            clicked = True
+            time.sleep(0.8)
+            break
+    if not clicked and ("確認支付" in bot._norm_ocr(bot.ocr_text(im)) or "确认支付" in bot._norm_ocr(bot.ocr_text(im))):
+        click_abs2(win, 430, 342)   # 实测：确认支付弹窗左键=确认
+
+
+def click_abs2(win, x, y) -> None:
+    op_backend.click_background(win.hwnd, x, y)
+
+
 def nav_to_gongxun(win, buy: bool = True, max_steps: int = 30) -> bool:
     """自动导航到「开启功勋红包」页面。"""
     # 先确保回到小镇主页面
